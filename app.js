@@ -103,9 +103,47 @@ function vocabChoices(answer){
 function normalizedTerm(t){return String(t??'').trim().toLowerCase().replace(/[’‘]/g,"'");}
 function vocabOrder(st){
  const order=[0,1,2,3];
- let seed=[...String(st.answer)].reduce((h,c)=>Math.imul(h^c.charCodeAt(0),16777619)>>>0,2166136261)||1;
+ let seed=[...String(st.type==='vocab'?st.answer:st.prompt)].reduce((h,c)=>Math.imul(h^c.charCodeAt(0),16777619)>>>0,2166136261)||1;
  for(let i=3;i>0;i--){seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;const j=(seed>>>0)%(i+1);[order[i],order[j]]=[order[j],order[i]];}
  return order;
+}
+// Distractors are specific to the sentence, not just the missing word.
+const fillDistractors=[
+ [['complete','approved','closed out'],['at','of','by'],['issuing','granting','withdrawing']],
+ [['during','since','around'],['to','at','of'],['push back','put on hold','wait for']],
+ [['what','which','how'],['caught','catching','catches'],['during','until','since']],
+ [['deadline','receipt','booking'],['therefore','as soon as','unless'],['confirming','confirmed','is confirmed']],
+ [['until','since','unless'],['during','since','around'],['followed up','following up','have followed up']],
+ [['with a','on a','in a'],['of','off','with'],['with','during','for']]
+];
+const fillHints={
+ 'The truck is booked ___ Monday morning.':'Ý cần nói: xe được đặt cho sáng thứ Hai.',
+ 'I’ll send the revision ___ the detail is confirmed.':'Ý cần nói: chỉ gửi sau khi chi tiết được xác nhận.',
+ "Get ___ at the next stop.":'Ý cần nói: xuống xe ở trạm kế tiếp.'
+};
+const fixDistractors={
+ 'Two checks is still outstanding.':['Two checks are still outstand.','Two checks still outstanding.'],
+ 'The drawing is on review.':['The drawing under review.','The drawing is at review.'],
+ 'The truck is booked in Monday morning.':['The truck are booked for Monday morning.','The truck is booked at Monday morning.'],
+ 'The review will starts at two.':['The review will starting at two.','The review will started at two.'],
+ 'Could you tell me where is the section cut?':['Could you tell me where the section are cut?','Could you tell me where the section cut is it?'],
+ 'I didn’t caught the level.':['I didn’t catching the level.','I didn’t catches the level.'],
+ 'There are a discrepancy in the quantity.':['There be a discrepancy in the quantity.','There have a discrepancy in the quantity.'],
+ 'Two bars is missing from the schedule.':['Two bars am missing from the schedule.','Two bars be missing from the schedule.'],
+ 'Could you to send the recap?':['Could you sending the recap?','Could you sends the recap?'],
+ 'I will sends the revision after QA.':['I will sending the revision after QA.','I will sent the revision after QA.'],
+ 'Are you free in Saturday?':['Are you free at Saturday?','Are you free to Saturday?'],
+ 'How about meet for coffee?':['How about to meet for coffee?','How about meets for coffee?']
+};
+function closedChoices(st,unit){
+ if(st.type==='fix')return [st.answer,st.prompt,...fixDistractors[st.prompt]];
+ const i=BANK[unit].write.slice(0,3).findIndex(([p])=>p===st.prompt);
+ return [st.answer,...fillDistractors[unit][i]];
+}
+function gapMarkup(st,pick){
+ const [left,right]=st.prompt.split('___');
+ const selectedWord=pick==null?'':st.options[pick];
+ return esc(left)+'<span class="gap-answer '+(selectedWord?'has-word':'')+'">'+(selectedWord?esc(selectedWord):'___')+'</span>'+esc(right);
 }
 const isScored=t=>['reading','vocab','order','match','fill','fix','listen','dictation'].includes(t);
 const DAILY_STAGE=LESSONS.length-1, WORK_STAGES=DAILY_STAGE;
@@ -399,8 +437,9 @@ function draw(){
  enter('lesson');
  const s=session, st=s.steps[idx], unit=st?.origin??s.i,a=LESSONS[unit];
  if(st?.type==='vocab')st.options=vocabChoices(st.answer);
+ if(st?.type==='fill'||st?.type==='fix')st.options=closedChoices(st,unit);
  if(!st){stopClock();fxSound('complete');if(s.t==='mixed'){saveMixed(true);}else if(s.t==='test'&&s.testKey){state.testResults[s.testKey]={good:s.good,count:s.steps.length};store();}else if(!['review','test','repair','quick'].includes(s.t)){state.done[s.i+'-'+s.t]=true;store();}root.innerHTML='<section class="panel session"><span class="tag">HOÀN TẤT</span><h1>Phiên học đã xong!</h1><p>'+(s.steps.some(x=>isScored(x.type))?'Đúng '+s.good+'/'+s.steps.filter(x=>isScored(x.type)).length+' bài có chấm. ':'Đã làm xong '+(s.t==='mixed'?s.steps.filter(x=>!extras.has(x.type)).length:practiceCount(s.i,s.t))+' bài thực hành. ')+''+(s.t==='review'?'Từ còn sai sẽ xuất hiện lại ngày mai.':'Mở bài kế tiếp khi bạn sẵn sàng.')+'</p><div class="actions">'+btn(['repair','quick'].includes(s.t)?'Về ôn tập':'Về lộ trình',['repair','quick'].includes(s.t)?'reviewHub':'home','','primary')+'</div></section>';return;}
- const input='<form id="answerForm"><label for="answer">Câu trả lời</label><input id="answer" type="text" autocomplete="off" spellcheck="false" '+(answered?'disabled':'required')+' value="'+esc(result?.value)+'"></form>';
+
  const audioButtons=voiceBubble('listen','Nghe câu này');
  const option=(label,j)=>btn(label,'choose','data-j="'+j+'" aria-pressed="'+(optionPick===j)+'" '+(answered?'disabled':''),answered&&j===0?'ok':optionPick===j?(answered?'wrong chosen':'chosen'):'');
  let html='';
@@ -412,8 +451,8 @@ function draw(){
 
  case 'grammar': html='<div class="tip">'+esc(a.rule)+'</div><p>Dành 5 phút tự đặt hai câu: một câu về việc đã xong và một câu về bước tiếp theo. Sau đó làm bài kiểm tra.</p>';break;
  case 'vocab': html='<p>Chọn 1 trong 4 đáp án tiếng Anh phù hợp.</p><div class="card big">'+esc(st.prompt)+'</div><div class="stack space vocab-options" lang="en-AU" aria-label="Bốn đáp án">'+vocabOrder(st).map(j=>option(st.options[j],j)).join('')+'</div>';break;
- case 'fill': html='<p>Điền cụm từ còn thiếu.</p><div class="card big" lang="en-AU">'+esc(st.prompt)+'</div>'+input;break;
- case 'fix': html='<p>Viết lại cả câu cho tự nhiên và đúng ngữ pháp.</p><div class="card big" lang="en-AU">'+esc(st.prompt)+'</div>'+input;break;
+ case 'fill': html='<p>Chọn từ hoặc cụm từ điền vào chỗ trống.</p>'+(fillHints[st.prompt]?'<p class="notice">'+esc(fillHints[st.prompt])+'</p>':'')+'<div class="card big gap-card" id="fillPreview" lang="en-AU">'+gapMarkup(st,optionPick)+'</div><div class="stack space vocab-options" lang="en-AU" aria-label="Bốn đáp án">'+vocabOrder(st).map(j=>option(st.options[j],j)).join('')+'</div>';break;
+ case 'fix': html='<p>Chọn cách sửa đúng mà vẫn giữ nguyên ý.</p><div class="card big" lang="en-AU">'+esc(st.prompt)+'</div><div class="stack space vocab-options" lang="en-AU" aria-label="Bốn cách viết">'+vocabOrder(st).map(j=>option(st.options[j],j)).join('')+'</div>';break;
  case 'order': {
  const w=st.answer.split(' ');let order=w.map((_,j)=>j).sort((j,k)=>((j*17+9)%w.length)-((k*17+9)%w.length));if(order.every((j,k)=>j===k))order.reverse();
  html='<p>Bấm các từ theo đúng thứ tự. Bấm lại một từ đã chọn để bỏ.</p><div class="tiles actions" aria-label="Câu đã xếp">'+selected.map(j=>btn(w[j],'tile','data-j="'+j+'" '+(answered?'disabled':''),'chosen')).join('')+'</div><div class="actions">'+order.filter(j=>!selected.includes(j)).map(j=>btn(w[j],'tile','data-j="'+j+'" '+(answered?'disabled':'') )).join('')+'</div>';break;}
@@ -431,11 +470,9 @@ function draw(){
  html='<p><strong>Tình huống '+(st.n+1)+'/3:</strong> '+esc(st.prompt)+'</p>'+voiceBubble('starter',st.starter)+'<div class="recordbox">'+btn('🎙 Nhấn để nói','record','','record-btn')+'<p role="status" id="recordStatus" class="notice">Thu tối đa 60 giây để tự nghe lại. Không gửi bản thu lên mạng.</p><audio id="recordPlayback" playsinline controls preload="metadata" hidden></audio><button type="button" class="btn record-replay" data-act="playRecording" hidden>▶ Nghe lại bản thu</button></div><details class="tip"><summary>Câu hỏi tiếp theo và câu mẫu</summary><p lang="en-AU">'+esc(st.follow)+'</p>'+btn('🔊 Nghe câu hỏi','speak','data-part="follow" data-speed="1"')+'<p class="space" lang="en-AU">'+esc(st.model)+'</p>'+btn('🔊 Nghe câu mẫu','speak','data-part="model" data-speed="1"')+'</details><div class="actions">'+btn('Sao chép để luyện với Wiu','copy')+'</div><p role="status" id="copyStatus"></p><label for="note">Điều muốn sửa khi nói lại</label><textarea id="note" data-note="'+k+'">'+esc(state.notes[k])+'</textarea>' ;break;}
  }
  const feedback=result?'<div role="status" class="feedback capy-feedback '+(result.ok?'':'wrong')+'"><img src="capy.svg" alt="" width="43" height="40"><div><b>'+(result.ok?'Capy: Tốt lắm!':'Capy: Chưa đúng, xem cách sửa nhé.')+'</b><p>'+esc(result.text)+'</p>'+(!result.ok&&result.your?'<p><strong>Bạn trả lời:</strong> '+esc(result.your)+'</p>':'')+(result.meaning?'<p><strong>Nghĩa:</strong> '+esc(result.meaning)+'</p>':'')+(result.why?'<p><strong>Vì sao:</strong> '+esc(result.why)+'</p>':'')+'</div></div>':'';
- const gate=isScored(st.type), choice=Boolean(st.options), form=['fill','fix'].includes(st.type);
+ const gate=isScored(st.type), choice=Boolean(st.options);
  const next=btn(idx===s.steps.length-1?'Hoàn tất':'Tiếp tục','next',gate&&!answered?'disabled':'','primary');
- const check=answered||!gate||st.type==='match'?next:form
-  ?'<button class="btn primary" form="answerForm" type="submit">Kiểm tra</button>'
-  :choice?btn('Kiểm tra','choiceCheck',optionPick===null?'disabled':'','primary')
+ const check=answered||!gate||st.type==='match'?next:choice?btn('Kiểm tra','choiceCheck',optionPick===null?'disabled':'','primary')
   :btn('Kiểm tra','orderCheck',selected.length===(st.type==='dictation'?wordsOf(st):st.answer.split(' ')).length?'':'disabled','primary');
  root.innerHTML='<section class="session practice-screen"><div class="bar">'+btn('×','home','aria-label="Thoát bài học"','exit')+'<progress aria-label="Tiến độ phiên" max="'+s.steps.length+'" value="'+(idx+Number(answered))+'"></progress><span class="counter">'+(idx+1)+'/'+s.steps.length+'</span></div><article class="prompt-sheet"><div class="row"><span class="tag sun">'+(s.t==='review'?'Ôn đến hạn':s.t==='test'?'Kiểm tra':s.t==='repair'?'Sửa lỗi':s.t==='quick'?'Ôn nhanh':s.t==='mixed'?'Bài '+(s.k+1)+' · '+blocks[s.k].name:tracks[s.t][1])+'</span><span class="muted">'+(s.t==='review'?'Từ sai':s.t==='test'?'Tổng hợp 5 chặng công trường':esc(a.title))+'</span></div><p id="active-clock" class="notice"></p><h2 class="space">'+labels[st.type]+'</h2>'+html+'</article><footer class="exercise-dock '+(result?(result.ok?'dock-ok':'dock-wrong'):'')+'">'+feedback+'<div class="dock-actions">'+check+'</div></footer></section>';setClock();
 
@@ -607,6 +644,7 @@ root.addEventListener('click',async e=>{
    for(const c of root.querySelectorAll('[data-act=choose]')) {
     const on=Number(c.dataset.j)===optionPick;c.classList.toggle('chosen',on);c.setAttribute('aria-pressed',String(on));
    }
+   const preview=document.getElementById('fillPreview');if(preview&&st.type==='fill')preview.innerHTML=gapMarkup(st,optionPick);
    const check=root.querySelector('[data-act=choiceCheck]');if(check)check.disabled=false;break;}
  case 'choiceCheck':if(optionPick!==null){st.pick=optionPick;grade(st,'',optionPick===0);}break;
  case 'speak':if(st)speak(part&&part!=='listen'?st[part]:st.audio||st.answer,speed);break;
@@ -631,7 +669,7 @@ root.addEventListener('change',e=>{
  if(mode==='sfx'){audioReady=true;state.sound=e.target.checked;store();if(state.sound)fxSound('tap');else fxPlayer?.pause();}
 });
 root.addEventListener('input',e=>{if(e.target.dataset.note!==undefined){state.notes[e.target.dataset.note]=e.target.value;store();}});
-root.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='answerForm'){const st=session.steps[idx];const v=document.querySelector('#answer').value;grade(st,v,[st.answer,...(st.also||[])].some(x=>norm(x)===norm(v)));}else if(e.target.id==='testConfig'){const f=new FormData(e.target);state.cadence=f.get('cadence')==='7'?7:3;state.testTime=String(f.get('time'));state.testStart=String(f.get('date'));store();tests();}else if(e.target.id==='reminderForm'){
+root.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='testConfig'){const f=new FormData(e.target);state.cadence=f.get('cadence')==='7'?7:3;state.testTime=String(f.get('time'));state.testStart=String(f.get('date'));store();tests();}else if(e.target.id==='reminderForm'){
  const d=document.querySelector('#startDate').value;const r=Object.fromEntries(Object.keys(reminderSlots).map(t=>[t,document.getElementById(t).value]));state.reminder={...r,date:d};store();
  const url=URL.createObjectURL(new Blob([calendar(d,r)],{type:'text/calendar;charset=utf-8'}));
  const a=document.createElement('a');a.href=url;a.download='English-on-Site-5-ngay.ics';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
