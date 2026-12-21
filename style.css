@@ -132,3 +132,6 @@ h1,h2,h3{font-weight:950;letter-spacing:-.025em}.btn{min-height:49px;border:2px 
 @media(prefers-reduced-motion:reduce){.flash-inner{transition:none}}
 .path-banner small{display:block;margin-top:7px;font-weight:900;font-size:.8rem;color:#28420d}
 .path-step>b{background:#fff;padding:0 6px;border-radius:9px;max-width:80%;text-align:center}
+.review-cards{display:grid;gap:12px;margin:13px 0}
+.review-cards article{border:2px solid var(--grey);border-bottom-width:4px;border-radius:17px;padding:13px}
+.review-cards article h2{font-size:1.26rem}

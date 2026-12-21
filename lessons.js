@@ -6,3 +6,13 @@ const LESSONS = [
 {title:"Chốt việc sau cuộc gọi", goal:"Chốt người phụ trách, việc cần làm và mốc giờ.", terms:[["follow up","theo dõi và hỏi lại"],["action item","việc cần làm sau cuộc họp"],["issue the revision","phát hành bản sửa đổi"],["pending confirmation","đang chờ xác nhận"]], rule:"I’ll + việc mình nhận; Could you + việc nhờ người khác; once + hiện tại đơn để nói mốc tiếp theo.", fill:["I’ll ___ with the site team tomorrow if we haven’t heard back.","follow up"], order:"I’ll issue the revision once you confirm the detail", fix:["I’ll issue it once you will confirm the detail.","I’ll issue it once you confirm the detail."], audio:["I’ll update the schedule once you confirm the detail.","Let’s keep the item on hold until the site team confirms the level."], gist:["Sẽ cập nhật SCH sau khi chi tiết được xác nhận.","Sẽ cập nhật SCH trước khi được xác nhận.","Yêu cầu site tự cập nhật SCH ngay."], drill:"Bạn nhận sửa SCH. Người bên site cần xác nhận detail trước 2 giờ. Nếu chưa nhận được, bạn sẽ nhắc lại.", starter:"Before we wrap up, can we confirm who’s doing what?", follow:"What will you do if we don’t have a confirmation by two?", model:"I’ll update the schedule once you confirm the detail. Could you let me know by two? If I haven’t heard back by then, I’ll follow up."}
 ];
 if(typeof module!=="undefined")module.exports=LESSONS;
+
+LESSONS.push({
+ title:'Giao tiếp hằng ngày',goal:'Gọi món, hỏi đường, hẹn bạn và xử lý việc thường ngày.',
+ terms:[['for here','dùng tại chỗ'],['takeaway','mang đi'],['change trains','đổi tàu'],['catch up','gặp nhau hỏi thăm']],
+ rule:'Yêu cầu lịch sự: Could I have…? / Could you tell me…? Gợi ý: How about + danh từ hoặc V-ing? Chốt lịch: on + ngày, at + giờ.',
+ drill:'Bạn đến quán cà phê. Gọi đồ uống, nói mang đi hay dùng tại chỗ và hỏi cách trả tiền.',
+ starter:'Morning! What can I get for you?',
+ follow:'Is that for here or takeaway?',
+ model:"Could I get a small flat white, please? Takeaway, thanks. Can I pay by card?"
+});

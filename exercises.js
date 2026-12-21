@@ -247,3 +247,52 @@ const MEANINGS = [
  }
 ];
 
+
+BANK.push({
+ terms:[
+ ['pay by card','trả bằng thẻ','Dùng by card khi nói cách trả tiền; in cash = trả bằng tiền mặt.'],
+ ['straight ahead','thẳng về phía trước','Go straight ahead = đi thẳng. Không cần thêm to nếu không nêu đích.'],
+ ['get off','xuống xe hoặc tàu','Get off at + điểm dừng; get on = lên xe hoặc tàu.'],
+ ['are you free','bạn có rảnh không','Dùng Are you free on Friday? để hỏi về lịch, không phải hỏi có mất phí không.'],
+ ['works for me','phù hợp với lịch của tôi','Saturday works for me là cách xác nhận giờ hoặc ngày phù hợp.'],
+ ['receipt','biên lai','A receipt = biên lai đã trả tiền; a bill = hoá đơn cần trả.']
+ ],
+ listen:[
+ ["Could I get a small flat white to take away, please?",'Cho tôi một flat white cỡ nhỏ mang đi nhé.','Could I get…? là cách gọi món lịch sự. To take away nói mang đi.',['Một flat white nhỏ mang đi.','Một flat white lớn dùng tại chỗ.','Hai ly cà phê nhỏ.']],
+ ["Get off at the next stop and turn left at the lights.",'Xuống ở trạm kế tiếp rồi rẽ trái chỗ đèn giao thông.','Next stop = trạm kế tiếp. At the lights = tại đèn giao thông.',['Xuống trạm kế tiếp rồi rẽ trái ở đèn giao thông.','Rẽ phải trước khi tới trạm.','Xuống ở trạm cuối rồi đi thẳng.']],
+ ["I can't make it on Friday. How about Saturday instead?",'Tôi không đi được thứ Sáu. Đổi sang thứ Bảy nhé?','Make it = đến được hoặc tham gia được. Instead = thay vào đó.'],
+ ["It's quicker if you change trains at Central.",'Sẽ nhanh hơn nếu bạn đổi tàu ở ga Central.','Change trains = đổi tàu. Quicker là so sánh hơn của quick.'],
+ ["Could you email me the receipt, please?",'Bạn gửi biên lai qua email giúp tôi được không?','Email là động từ; email me the receipt = gửi biên lai cho tôi qua email.'],
+ ["The chemist is across the road from the station.",'Nhà thuốc ở bên kia đường, đối diện nhà ga.','Trong tiếng Anh Úc, the chemist có thể chỉ nhà thuốc. Across the road from = đối diện bên kia đường.']
+ ],
+ read:[
+ ["Kitchen closes at two. Coffee and cakes are available until three.","What can you still order at half past two?",["Coffee and cake","A hot lunch","Nothing"],"Bếp đóng lúc 2 giờ nhưng cà phê và bánh còn bán tới 3 giờ."],
+ ["No trains between Central and Town Hall this weekend. Replacement buses leave from the station entrance.","How can you travel between the stations?",["Take a replacement bus","Take the usual train","Walk to the other entrance"],"Replacement bus = xe buýt chạy thay tàu."],
+ ["Hi! I'm running ten minutes late. Feel free to grab a table and I'll meet you inside.","What does your friend suggest?",["Get a table and wait inside","Change the booking to tomorrow","Wait outside the café"],"Grab a table là chọn hoặc giữ bàn; I’ll meet you inside nói sẽ gặp bên trong."],
+ ["Change of mind returns are accepted within 30 days with a receipt. Items must be unused.","What should you bring to return an unused item?",["The receipt","A new credit card","Your original booking"],"With a receipt = cần biên lai; unused = chưa sử dụng."],
+ ["Your appointment is at 4:15 on Thursday. Please arrive ten minutes early.","When should you arrive?",["4:05 on Thursday","4:25 on Thursday","4:15 on Friday"],"Ten minutes early = đến trước 10 phút; 4:15 trừ 10 phút là 4:05."]
+ ],
+ grammar:[
+ ['mc',"Could I ___ a small coffee, please?",['have','having','to have'],'Sau could dùng động từ nguyên mẫu không to: Could I have…?'],
+ ['fix',"Are you free in Saturday?","Are you free on Saturday?",'Dùng on trước ngày trong tuần: on Saturday.'],
+ ['order',"Which train should I take",'Câu hỏi trực tiếp: từ để hỏi + should + chủ ngữ + động từ.'],
+ ['mc',"Let's meet ___ six at the station.",['at','on','in'],'Dùng at trước giờ cụ thể: at six.'],
+ ['fix',"How about meet for coffee?","How about meeting for coffee?",'Sau how about có thể dùng động từ dạng -ing: meeting.'],
+ ['order',"Could you tell me where the station is",'Câu hỏi gián tiếp giữ trật tự chủ ngữ + động từ: where the station is.']
+ ],
+ write:[
+ ['Can I pay ___ card?','by','Dùng by để nói cách thanh toán: by card.'],
+ ["Let's catch ___ this weekend.",'up','Catch up = gặp lại hỏi thăm. Dùng this weekend, không cần on.'],
+ ['Get ___ at the next stop.','off','Get off = xuống xe; at chỉ điểm dừng.'],
+ ['Nhắn bạn: thứ Sáu không đi được, đề xuất cà phê sáng thứ Bảy.',"I can't make it on Friday. How about coffee on Saturday morning?",'Nêu rõ không đến được và đề xuất mốc khác.'],
+ ['Viết hai câu lịch sự: hỏi đường đến nhà ga và hỏi mất bao lâu nếu đi bộ.',"Could you tell me how to get to the station? How long does it take to walk there?",'How long does it take? hỏi mất bao lâu, không phải hỏi khoảng cách.']
+ ],
+ role:[
+ ['Bạn cần đến ga nhưng không chắc đi bộ hay bắt xe. Hỏi đường và thời gian.','Hi there. Are you looking for something?','Would you rather walk or take the bus?',"I'm looking for the station. Could you tell me how to get there on foot?"],
+ ['Bạn bận thứ Sáu, muốn rủ một người bạn đi cà phê vào sáng thứ Bảy.','Are you free to catch up on Friday?','What time works for you on Saturday?',"I can't make Friday, but Saturday morning works for me. How about ten?"]
+ ]
+});
+MEANINGS.push({
+ grammar:['Cho tôi một ly cà phê nhỏ nhé.','Bạn có rảnh thứ Bảy không?','Tôi nên đi chuyến tàu nào?','Gặp ở ga lúc sáu giờ nhé.','Gặp nhau uống cà phê nhé?','Bạn chỉ giúp nhà ga ở đâu được không?'],
+ write:['Tôi trả bằng thẻ được không?','Cuối tuần này gặp nhau nhé.','Xuống ở trạm kế tiếp.']
+});
