@@ -1,0 +1,19 @@
+{
+  "id": "./",
+  "name": "English on Site",
+  "short_name": "English on Site",
+  "lang": "vi",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "theme_color": "#eaf9ef",
+  "background_color": "#eaf9ef",
+  "icons": [
+    {
+      "src": "app-icon.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    }
+  ]
+}
