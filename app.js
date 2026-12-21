@@ -2,9 +2,10 @@
 const root=document.querySelector('#app');
 const defaultState={done:{}, queue:{}, notes:{}, study:{}, testResults:{}, cadence:3, testTime:'20:30', sound:true, reminder:{am:'07:00',pm:'14:00',eve:'20:30'}};
 const key='english-on-site-v1';
-let state=structuredClone(defaultState);
-try {const saved=JSON.parse(localStorage.getItem(key)||'null'); if(saved) state={...state,...saved};} catch {}
-const store=()=>{try{localStorage.setItem(key,JSON.stringify(state));}catch{}; window.EOSAccount?.changed(state);};
+let profileKey=key;
+const loadState=k=>{try{const saved=JSON.parse(localStorage.getItem(k)||'null');return {...structuredClone(defaultState),...(saved||{})};}catch{return structuredClone(defaultState);}};
+let state=loadState(key);
+const store=()=>{try{localStorage.setItem(profileKey,JSON.stringify(state));}catch{};window.EOSAccount?.changed(state);};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dateKey=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
 function day(delta=0){const d=new Date();d.setDate(d.getDate()+delta);return dateKey(d);}
@@ -235,4 +236,11 @@ root.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='answerFo
  const a=document.createElement('a');a.href=url;a.download='English-on-Site-5-ngay.ics';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
  document.querySelector('#reminderStatus').textContent='Đã tải tệp. Trong Google Calendar trên máy tính: Cài đặt → Nhập và xuất → Nhập. Kiểm tra thông báo trên lịch sau khi nhập.';
 }});
-home();
+window.EOSBridge={
+  scope(uid){if(clockRunning)stopClock();profileKey=uid?key+':'+uid:key;state=loadState(profileKey);session=null;},
+  guest(){return loadState(key);},
+  progress(){return state;},
+  cloud(p){const currentStart=state.startDate;Object.assign(state,p);if(!state.startDate&&currentStart)state.startDate=currentStart;try{localStorage.setItem(profileKey,JSON.stringify(state));}catch{};},
+  home
+};
+if((window.location?.search||'').includes('account=1'))account();else home();
