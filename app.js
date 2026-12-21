@@ -11,6 +11,7 @@ const dateKey=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(
 function day(delta=0){const d=new Date();d.setDate(d.getDate()+delta);return dateKey(d);}
 const due=()=>Object.values(state.queue).filter(x=>x.when<=day());
 const norm=s=>String(s??'').toLowerCase().replace(/[’‘]/g,"'").replace(/\b(i|you|we|they)'ve\b/g,'$1 have').replace(/\b(i|you|he|she|it|we|they)'ll\b/g,'$1 will').replace(/\b(you|we|they)'re\b/g,'$1 are').replace(/\b(it|he|she)'s\b/g,'$1 is').replace(/\bi'm\b/g,'i am').replace(/\b(did|do|does|is|are|have|has|will|can|could|should)n['’]t\b/g,(_,w)=>w==='ca'?'can not':w+' not').replace(/\bcan't\b/g,'can not').replace(/\bcannot\b/g,'can not').replace(/\bwon't\b/g,'will not').replace(/\blet's\b/g,'let us').replace(/\b(7|10|11|12|14|16|2|3|50|200|250)\b/g,n=>({7:'seven',10:'ten',11:'eleven',12:'twelve',14:'fourteen',16:'sixteen',2:'two',3:'three',50:'fifty',200:'two hundred',250:'two fifty'}[n])).replace(/[-–—/]/g,' ').replace(/[^\p{L}\p{N}\s]/gu,'').replace(/\s+/g,' ').trim();
+const reviewId=s=>String(s).toLowerCase().replace(/[^\p{L}\p{N}\s]/gu,'').trim();
 const mix=(arr,n)=>{if(!arr.length)return [];const k=n%arr.length;return [...arr.slice(k),...arr.slice(0,k)];};
 let session=null, idx=0, answered=false, result=null, selected=[], matched=[], pairLeft=null;
 const btn=(label,action,extra='',klass='')=>'<button type="button" class="btn '+klass+'" data-act="'+action+'" '+extra+'>'+esc(label)+'</button>';
@@ -172,15 +173,17 @@ function draw(){
 }
 function grade(st,value,isCorrect){
  if(answered)return;
- if(st.type==='vocab'||(st.type==='fill'&&st.answer)){
-   const k=norm(st.answer);
+ const term=st.type==='fill'&&allTerms(session.i).find(x=>reviewId(x[0])===reviewId(st.answer));
+ const revisit=st.type==='vocab'||Boolean(term);
+ if(revisit){
+   const k=reviewId(st.answer);
    if(isCorrect&&st.review) delete state.queue[k];
-   else if(!isCorrect) state.queue[k]={answer:st.answer,prompt:st.type==='fill'?(allTerms(session.i).find(x=>x[0]===st.answer)?.[1]||st.prompt):st.prompt,when:day(1)};
+   else if(!isCorrect) state.queue[k]={answer:st.answer,prompt:term?term[1]:st.prompt,when:day(1)};
    store();
  }
  answered=true;if(isCorrect)session.good++;chime(isCorrect);
  const savedNote=st.review?allTerms(0).concat(...LESSONS.slice(1).map((_,i)=>allTerms(i+1))).find(([w])=>norm(w)===norm(st.answer))?.[2]:null;
- result={ok:isCorrect,value,your:value||st.options?.[st.pick],text:isCorrect?'Đúng rồi!':'Đáp án đúng: '+(st.options?st.options[0]:st.answer)+((st.type==='vocab'||st.type==='fill')?' · Đã thêm vào ôn ngày mai.':''),meaning:st.meaning||(st.type==='vocab'?st.prompt:''),why:st.why||savedNote||((st.review&&!isCorrect)?'Đọc lại cụm trong ngữ cảnh và thử điền lại vào lần ôn tới.':'')};
+ result={ok:isCorrect,value,your:value||st.options?.[st.pick],text:isCorrect?'Đúng rồi!':'Đáp án đúng: '+(st.options?st.options[0]:st.answer)+(revisit?' · Đã thêm vào ôn ngày mai.':''),meaning:st.meaning||(st.type==='vocab'?st.prompt:''),why:st.why||savedNote||((st.review&&!isCorrect)?'Đọc lại cụm trong ngữ cảnh và thử điền lại vào lần ôn tới.':'')};
  draw();root.querySelector('[data-act=next]')?.focus();
 }
 function speak(t,rate){
@@ -225,7 +228,7 @@ root.addEventListener('click',async e=>{
  case 'rhs':{
  const n=Number(j);if(pairLeft===null){result={ok:false,text:'Chọn cụm tiếng Anh trước.'};draw();break;}
  const ok=n===pairLeft;chime(ok);if(ok){matched.push(n);if(matched.length===st.pairs.length){answered=true;session.good++;}}
- else {const [answer,prompt]=st.pairs[pairLeft];state.queue[norm(answer)]={answer,prompt,when:day(1)};store();}
+ else {const [answer,prompt]=st.pairs[pairLeft];state.queue[reviewId(answer)]={answer,prompt,when:day(1)};store();}
  const [word,meaning,why]=st.pairs[pairLeft];result={ok,text:ok?(answered?'Đã nối đúng toàn bộ!':'Đúng cặp rồi!'):'Đáp án đúng: '+word+' · Đã lưu để mai ôn.',meaning:ok?'':meaning,why:ok?'':why};pairLeft=null;draw();break;}
  case 'choose':st.pick=Number(j);grade(st,'',Number(j)===0);break;
  case 'speak':speak(st.audio||st.answer,speed);break;

@@ -14,7 +14,7 @@ const date=/^20\d\d-\d\d-\d\d$/;
 const skill=/^[0-4]-(am|pm|eve|vocabulary|listening|reading|writing|grammar|speaking)$/;
 const splitTest=/^20\d\d-\d\d-\d\d@\d\d:\d\d(?:#practice)?$/;
 const vocabId=s=>String(s).toLowerCase().replace(/[^\p{L}\p{N}\s]/gu,'').trim();
-const onlyTerms=()=>new Map(LESSONS.flatMap(l=>l.terms).map(([word,prompt])=>[vocabId(word),{answer:word,prompt}]));
+const onlyTerms=()=>new Map(LESSONS.flatMap((l,i)=>[...l.terms,...(typeof BANK==='undefined'?[]:BANK[i].terms)]).map(([word,prompt])=>[vocabId(word),{answer:word,prompt}]));
 const prune=(m,n)=>Object.fromEntries(Object.entries(m).sort(([k],[q])=>q.localeCompare(k)).slice(0,n));
 function normal(p){
   const d=clean();
@@ -23,7 +23,7 @@ function normal(p){
   for(const [k,v] of Object.entries(p.done||{}))if(skill.test(k)&&v===true)d.done[k]=true;
   const allowed=onlyTerms();
   for(const [k,v] of Object.entries(p.review||{}))if(allowed.has(k)&&Number.isSafeInteger(v?.at)&&(v.when===null||date.test(v.when)))d.review[k]={when:v.when,at:v.at};
-  for(const [k,v] of Object.entries(p.tests||{}))if(splitTest.test(k)&&Number.isInteger(v?.good)&&v.good>=0&&v.good<=5&&v.count===5&&Number.isSafeInteger(v.at))d.tests[k]={good:v.good,count:5,at:v.at};
+  for(const [k,v] of Object.entries(p.tests||{}))if(splitTest.test(k)&&Number.isInteger(v?.good)&&v.good>=0&&[5,15].includes(v.count)&&v.good<=v.count&&Number.isSafeInteger(v.at))d.tests[k]={good:v.good,count:v.count,at:v.at};
   d.daily=prune(d.daily,730);d.tests=prune(d.tests,150);return d;
 }
 export function combine(list){
