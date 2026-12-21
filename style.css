@@ -130,3 +130,5 @@ h1,h2,h3{font-weight:950;letter-spacing:-.025em}.btn{min-height:49px;border:2px 
 .flash-note{font-weight:780;background:#f4faed;border-radius:12px;padding:9px;text-align:left;margin:0}.flash-note[hidden]{display:none}
 .flash-nav{display:grid;grid-template-columns:1fr 1fr;gap:10px}.flash-nav .btn{font-weight:950}
 @media(prefers-reduced-motion:reduce){.flash-inner{transition:none}}
+.path-banner small{display:block;margin-top:7px;font-weight:900;font-size:.8rem;color:#28420d}
+.path-step>b{background:#fff;padding:0 6px;border-radius:9px;max-width:80%;text-align:center}

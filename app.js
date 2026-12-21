@@ -1,6 +1,6 @@
 'use strict';
 const root=document.querySelector('#app');
-const defaultState={done:{}, queue:{}, notes:{}, study:{}, testResults:{}, cadence:3, testTime:'20:30', sound:true, reminder:{am:'07:00',pm:'14:00',eve:'20:30'}};
+const defaultState={mixed:{},done:{}, queue:{}, notes:{}, study:{}, testResults:{}, cadence:3, testTime:'20:30', sound:true, reminder:{am:'07:00',pm:'14:00',eve:'20:30'}};
 const key='english-on-site-v1';
 let profileKey=key, surface='welcome', activeStage=null, afterAuth='settings';
 const loadState=k=>{try{const saved=JSON.parse(localStorage.getItem(k)||'null');return {...structuredClone(defaultState),...(saved||{})};}catch{return structuredClone(defaultState);}};
@@ -52,6 +52,50 @@ function steps(i,t) {
  return [{type:'warmup'},...[ [a.drill,a.starter,a.follow,a.model],...b.role ].map(([prompt,starter,follow,model],n)=>({type:'role',prompt,starter,follow,model,n})),{type:'retake'}];
 }
 const practiceCount=(i,t)=>steps(i,t).filter(x=>!['learn','grammar','warmup','retake'].includes(x.type)).length;
+const blocks=[
+ {name:'Làm quen',glyph:'✦'}, {name:'Luyện theo ngữ cảnh',glyph:'◆'},
+ {name:'Xử lý tình huống',glyph:'⚑'}, {name:'Vận dụng',glyph:'★'}
+];
+const blockCounts={
+ vocabulary:[3,3,3,2],listening:[2,2,2,2],reading:[1,1,1,2],
+ writing:[1,1,1,2],grammar:[2,2,1,1],speaking:[0,1,1,1]
+};
+const extras=new Set(['learn','grammar','warmup','retake']);
+function mixedSteps(i,k){
+ const sequence=[
+  ['vocabulary','listening','grammar','reading','vocabulary','writing','listening','grammar','vocabulary'],
+  ['listening','vocabulary','reading','grammar','speaking','vocabulary','listening','writing','grammar','vocabulary'],
+  ['reading','listening','vocabulary','speaking','grammar','vocabulary','writing','listening','vocabulary'],
+  ['speaking','vocabulary','listening','reading','writing','grammar','vocabulary','reading','listening','writing']
+ ][k];
+ const pools=Object.fromEntries(Object.keys(blockCounts).map(t=>{
+  const counts=blockCounts[t], start=counts.slice(0,k).reduce((sum,n)=>sum+n,0);
+  return [t,steps(i,t).filter(x=>!extras.has(x.type)).slice(start,start+counts[k])];
+ }));
+ const m=sequence.map(t=>pools[t].shift()).filter(Boolean);
+ if(k===0){m.unshift({type:'learn'});m.splice(3,0,{type:'grammar'});}
+ if(k===1)m.splice(4,0,{type:'warmup'});
+ if(k===3)m.push({type:'retake'});
+ return m;
+}
+const mixKey=(i,k)=>i+'-mini-'+k;
+const blockState=(i,k)=>state.mixed?.[mixKey(i,k)];
+const oldStageDone=i=>Object.keys(tracks).every(t=>state.done[i+'-'+t]);
+const blockDone=(i,k)=>oldStageDone(i)||!!blockState(i,k)?.done;
+function beginMixed(i,k){
+ if(!Number.isInteger(i)||i<0||i>=LESSONS.length||!Number.isInteger(k)||k<0||k>=blocks.length)return;
+ window.scrollTo(0,0);activeStage=i;const entries=mixedSteps(i,k),prev=blockState(i,k);
+ const canResume=prev?.schema===1&&!prev.done&&Number.isInteger(prev.idx)&&prev.idx>=0&&prev.idx<entries.length;
+ session={i,k,t:'mixed',steps:entries,good:canResume?Math.max(0,Math.min(prev.idx,Number(prev.good)||0)):0,replaying:blockDone(i,k)};
+ idx=canResume?prev.idx:0;restart();beginClock();draw();
+}
+function saveMixed(complete=false){
+ const s=session;if(s?.t!=='mixed'||s.replaying)return;
+ state.mixed??={};
+ state.mixed[mixKey(s.i,s.k)]={schema:1,idx,good:s.good,done:complete};
+ if(complete&&blocks.every((_,k)=>blockDone(s.i,k)))for(const t of Object.keys(tracks))state.done[s.i+'-'+t]=true;
+ store();
+}
 const dateAt=(d,n=0)=>dateKey(new Date(Number(d.slice(0,4)),Number(d.slice(5,7))-1,Number(d.slice(8,10))+n));
 const displayDate=d=>d.slice(8,10)+'/'+d.slice(5,7)+'/'+d.slice(0,4);
 const dailyGoal=75*60;
@@ -137,18 +181,17 @@ function clockCard(){
 function home(scroll=false){
  if(surface==='lesson')endMedia();
  if(clockRunning)stopClock();session=null;enter('home',scroll);
- const names={vocabulary:'Từ vựng',listening:'Nghe',reading:'Đọc',writing:'Viết',grammar:'Ngữ pháp',speaking:'Nói'};
- const spec=Object.keys(tracks);
- const stagesDone=LESSONS.map((l,i)=>spec.filter(t=>state.done[i+'-'+t]).length);
- const nextStage=Math.max(0,stagesDone.findIndex(n=>n<spec.length));
- const i=activeStage??(stagesDone.every(n=>n===spec.length)?LESSONS.length-1:nextStage), a=LESSONS[i];
- const next=spec.find(t=>!state.done[i+'-'+t]);
+ const stagesDone=LESSONS.map((l,i)=>blocks.filter((_,k)=>blockDone(i,k)).length);
+ const nextStage=Math.max(0,stagesDone.findIndex(n=>n<blocks.length));
+ const i=activeStage??(stagesDone.every(n=>n===blocks.length)?LESSONS.length-1:nextStage), a=LESSONS[i];
+ const next=blocks.findIndex((_,k)=>!blockDone(i,k));
  let streak=0;
  for(let dayOffset=state.study[day()]>=60?0:-1;dayOffset>-731&&state.study[day(dayOffset)]>=60;dayOffset--)streak++;
- const mark=[0,-1,1,0,1,-1];
- root.innerHTML=nav()+'<section class="roadmap" aria-label="Lộ trình học"><div class="path-stats"><button class="path-cap" data-act="settings" aria-label="Hồ sơ"><img src="capy.svg" width="50" height="47" alt=""></button><span aria-label="Giọng Anh Úc">🇦🇺 <b>EN–AU</b></span><span title="Số ngày liên tiếp đã học ít nhất 1 phút">🔥 <b>'+streak+'</b></span><span title="Tổng kỹ năng đã hoàn tất">⭐ <b>'+stagesDone.reduce((a,b)=>a+b,0)+'/30</b></span></div><div class="path-banner"><span>CHẶNG '+(i+1)+' / '+LESSONS.length+'</span><h1>'+esc(a.title)+'</h1><p>'+esc(a.goal)+'</p></div><div class="stagepick" aria-label="Chọn chặng">'+LESSONS.map((l,j)=>btn(String(j+1),'stage','data-i="'+j+'" aria-label="Chặng '+(j+1)+': '+esc(l.title)+'" aria-pressed="'+(i===j)+'"',i===j?'chosen':'')).join('')+'</div><div class="lesson-path"><img class="path-guide" src="capy.svg" width="136" height="124" alt=""><ol class="path-nodes">'+spec.map((t,j)=>{
-   const [symbol,title]=tracks[t],done=!!state.done[i+'-'+t], target=t===next, label=names[t];
-   return '<li class="path-step bend-'+(mark[j]+1)+'">'+(target?'<span class="speech-tag">BẮT ĐẦU</span>':'')+'<button type="button" class="path-node '+(done?'path-done':target?'path-next':'')+'" data-act="start" data-i="'+i+'" data-track="'+t+'" aria-label="'+title+' · '+practiceCount(i,t)+(done?' · Đã hoàn tất':'')+'">'+(done?'✓':target?icon('star'):symbol)+'</button><b>'+label+'</b></li>';
+ const mark=[0,-1,1,0];
+ root.innerHTML=nav()+'<section class="roadmap" aria-label="Lộ trình học"><div class="path-stats"><button class="path-cap" data-act="settings" aria-label="Hồ sơ"><img src="capy.svg" width="50" height="47" alt=""></button><span aria-label="Giọng Anh Úc">🇦🇺 <b>EN–AU</b></span><span title="Số ngày liên tiếp đã học ít nhất 1 phút">🔥 <b>'+streak+'</b></span><span title="Tổng bài nhỏ đã hoàn tất">⭐ <b>'+stagesDone.reduce((a,b)=>a+b,0)+'/20</b></span></div><div class="path-banner"><span>CHẶNG '+(i+1)+' / '+LESSONS.length+'</span><h1>'+esc(a.title)+'</h1><p>'+esc(a.goal)+'</p><small>4 bài nhỏ · 38 bài tập xen kẽ</small></div><div class="stagepick" aria-label="Chọn chặng">'+LESSONS.map((l,j)=>btn(String(j+1),'stage','data-i="'+j+'" aria-label="Chặng '+(j+1)+': '+esc(l.title)+'" aria-pressed="'+(i===j)+'"',i===j?'chosen':'')).join('')+'</div><div class="lesson-path"><img class="path-guide" src="capy.svg" width="136" height="124" alt=""><ol class="path-nodes">'+blocks.map(({name,glyph},j)=>{
+   const done=blockDone(i,j),target=j===next,resume=!!blockState(i,j)?.idx&&!done;
+   const count=mixedSteps(i,j).filter(x=>!extras.has(x.type)).length;
+   return '<li class="path-step bend-'+(mark[j]+1)+'">'+(target?'<span class="speech-tag">'+(resume?'HỌC TIẾP':'BẮT ĐẦU')+'</span>':'')+'<button type="button" class="path-node '+(done?'path-done':target?'path-next':'')+'" data-act="mixed" data-i="'+i+'" data-mini="'+j+'" aria-label="Bài '+(j+1)+': '+esc(name)+' · '+count+' bài tập'+(done?' · Đã hoàn tất':resume?' · Học tiếp':'')+'">'+(done?'✓':target?icon('star'):glyph)+'</button><b>'+(j+1)+'. '+esc(name)+'</b></li>';
   }).join('')+'</ol></div></section><div class="path-goal">'+clockCard()+'</div>'+historyPanel();
 }
 function reviewHub(){
@@ -201,7 +244,7 @@ const labels={reading:'Đọc tình huống',learn:'Thẻ từ',grammar:'Ngữ p
 function draw(){
  enter('lesson');
  const s=session, st=s.steps[idx], a=LESSONS[s.i];
- if(!st){stopClock();fxSound('complete');if(s.t==='test'&&s.testKey){state.testResults[s.testKey]={good:s.good,count:s.steps.length};store();}else if(s.t!=='review'&&s.t!=='test'){state.done[s.i+'-'+s.t]=true;store();}root.innerHTML='<section class="panel session"><span class="tag">HOÀN TẤT</span><h1>Phiên học đã xong!</h1><p>'+(s.steps.some(x=>isScored(x.type))?'Đúng '+s.good+'/'+s.steps.filter(x=>isScored(x.type)).length+' bài có chấm. ':'Đã làm xong '+practiceCount(s.i,s.t)+' bài thực hành. ')+''+(s.t==='review'?'Từ còn sai sẽ xuất hiện lại ngày mai.':'Mở bài kế tiếp khi bạn sẵn sàng.')+'</p><div class="actions">'+btn('Về lộ trình','home','','primary')+'</div></section>';return;}
+ if(!st){stopClock();fxSound('complete');if(s.t==='mixed'){saveMixed(true);}else if(s.t==='test'&&s.testKey){state.testResults[s.testKey]={good:s.good,count:s.steps.length};store();}else if(s.t!=='review'&&s.t!=='test'){state.done[s.i+'-'+s.t]=true;store();}root.innerHTML='<section class="panel session"><span class="tag">HOÀN TẤT</span><h1>Phiên học đã xong!</h1><p>'+(s.steps.some(x=>isScored(x.type))?'Đúng '+s.good+'/'+s.steps.filter(x=>isScored(x.type)).length+' bài có chấm. ':'Đã làm xong '+(s.t==='mixed'?s.steps.filter(x=>!extras.has(x.type)).length:practiceCount(s.i,s.t))+' bài thực hành. ')+''+(s.t==='review'?'Từ còn sai sẽ xuất hiện lại ngày mai.':'Mở bài kế tiếp khi bạn sẵn sàng.')+'</p><div class="actions">'+btn('Về lộ trình','home','','primary')+'</div></section>';return;}
  const input='<form id="answerForm"><label for="answer">Câu trả lời</label><input id="answer" type="text" autocomplete="off" spellcheck="false" '+(answered?'disabled':'required')+' value="'+esc(result?.value)+'"></form>';
  const audioButtons=voiceBubble('listen','Nghe câu này');
  const option=(label,j)=>btn(label,'choose','data-j="'+j+'" aria-pressed="'+(optionPick===j)+'" '+(answered?'disabled':''),answered&&j===0?'ok':optionPick===j?(answered?'wrong chosen':'chosen'):'');
@@ -239,7 +282,7 @@ function draw(){
   ?'<button class="btn primary" form="answerForm" type="submit">Kiểm tra</button>'
   :choice?btn('Kiểm tra','choiceCheck',optionPick===null?'disabled':'','primary')
   :btn('Kiểm tra','orderCheck',selected.length===st.answer.split(' ').length?'':'disabled','primary');
- root.innerHTML='<section class="session practice-screen"><div class="bar">'+btn('×','home','aria-label="Thoát bài học"','exit')+'<progress aria-label="Tiến độ phiên" max="'+s.steps.length+'" value="'+(idx+Number(answered))+'"></progress><span class="counter">'+(idx+1)+'/'+s.steps.length+'</span></div><article class="prompt-sheet"><div class="row"><span class="tag sun">'+(s.t==='review'?'Ôn đến hạn':s.t==='test'?'Kiểm tra':tracks[s.t][1])+'</span><span class="muted">'+(s.t==='review'?'Từ sai':s.t==='test'?'Tổng hợp 5 chặng':esc(a.title))+'</span></div><p id="active-clock" class="notice"></p><h2 class="space">'+labels[st.type]+'</h2>'+html+'</article><footer class="exercise-dock '+(result?(result.ok?'dock-ok':'dock-wrong'):'')+'">'+feedback+'<div class="dock-actions">'+check+'</div></footer></section>';setClock();
+ root.innerHTML='<section class="session practice-screen"><div class="bar">'+btn('×','home','aria-label="Thoát bài học"','exit')+'<progress aria-label="Tiến độ phiên" max="'+s.steps.length+'" value="'+(idx+Number(answered))+'"></progress><span class="counter">'+(idx+1)+'/'+s.steps.length+'</span></div><article class="prompt-sheet"><div class="row"><span class="tag sun">'+(s.t==='review'?'Ôn đến hạn':s.t==='test'?'Kiểm tra':s.t==='mixed'?'Bài '+(s.k+1)+' · '+blocks[s.k].name:tracks[s.t][1])+'</span><span class="muted">'+(s.t==='review'?'Từ sai':s.t==='test'?'Tổng hợp 5 chặng':esc(a.title))+'</span></div><p id="active-clock" class="notice"></p><h2 class="space">'+labels[st.type]+'</h2>'+html+'</article><footer class="exercise-dock '+(result?(result.ok?'dock-ok':'dock-wrong'):'')+'">'+feedback+'<div class="dock-actions">'+check+'</div></footer></section>';setClock();
 
 }
 function grade(st,value,isCorrect){
@@ -325,7 +368,7 @@ function calendar(d,time){
 }
 root.addEventListener('click',async e=>{
  const b=e.target.closest('button[data-act]'); if(!b||b.disabled)return;
- const {act,j,i,track,speed,part}=b.dataset;
+ const {act,j,i,track,speed,part,mini}=b.dataset;
  const st=session?.steps[idx], a=session&&LESSONS[session.i];
  switch(act){
  case 'home': case 'guest': fxSound('tap');home(true);break;
@@ -340,9 +383,10 @@ root.addEventListener('click',async e=>{
  case 'scheduled':if(testPlan().runs.some(x=>x.key===track&&x.due))startTest(track);break;
  case 'sound':state.sound=!state.sound;store();b.textContent=state.sound?'🔊 Bật âm':'🔇 Tắt âm';if(state.sound)chime(true);break;
  case 'account':account();break;
+ case 'mixed':fxSound('start');beginMixed(Number(i),Number(mini));break;
  case 'start':fxSound('start');start(Number(i),track);break;
  case 'review':start(0,'review');break;
- case 'next':endMedia();if(idx+1<session.steps.length)fxSound('next');idx++;restart();draw();window.scrollTo(0,0);root.querySelector('h2')?.setAttribute('tabindex','-1');root.querySelector('h2')?.focus({preventScroll:true});break;
+ case 'next':endMedia();if(idx+1<session.steps.length)fxSound('next');idx++;if(idx<session.steps.length)saveMixed();restart();draw();window.scrollTo(0,0);root.querySelector('h2')?.setAttribute('tabindex','-1');root.querySelector('h2')?.focus({preventScroll:true});break;
  case 'flip':{
   fxSound('tile');flashOpen=!flashOpen;const [word,meaning]=allTerms(session.i)[flashIndex];
   b.classList.toggle('flipped',flashOpen);b.setAttribute('aria-pressed',String(flashOpen));
