@@ -2,7 +2,7 @@
 const root=document.querySelector('#app');
 const defaultState={done:{}, queue:{}, notes:{}, study:{}, testResults:{}, cadence:3, testTime:'20:30', sound:true, reminder:{am:'07:00',pm:'14:00',eve:'20:30'}};
 const key='english-on-site-v1';
-let profileKey=key;
+let profileKey=key, surface='welcome', activeStage=null, afterAuth='settings';
 const loadState=k=>{try{const saved=JSON.parse(localStorage.getItem(k)||'null');return {...structuredClone(defaultState),...(saved||{})};}catch{return structuredClone(defaultState);}};
 let state=loadState(key);
 const store=()=>{try{localStorage.setItem(profileKey,JSON.stringify(state));}catch{};window.EOSAccount?.changed(state);};
@@ -13,7 +13,7 @@ const due=()=>Object.values(state.queue).filter(x=>x.when<=day());
 const norm=s=>String(s??'').toLowerCase().replace(/[’‘]/g,"'").replace(/\b(i|you|we|they)'ve\b/g,'$1 have').replace(/\b(i|you|he|she|it|we|they)'ll\b/g,'$1 will').replace(/\b(you|we|they)'re\b/g,'$1 are').replace(/\b(it|he|she)'s\b/g,'$1 is').replace(/\bi'm\b/g,'i am').replace(/\b(did|do|does|is|are|have|has|will|can|could|should)n['’]t\b/g,(_,w)=>w==='ca'?'can not':w+' not').replace(/\bcan't\b/g,'can not').replace(/\bcannot\b/g,'can not').replace(/\bwon't\b/g,'will not').replace(/\blet's\b/g,'let us').replace(/\b(7|10|11|12|14|16|2|3|50|200|250)\b/g,n=>({7:'seven',10:'ten',11:'eleven',12:'twelve',14:'fourteen',16:'sixteen',2:'two',3:'three',50:'fifty',200:'two hundred',250:'two fifty'}[n])).replace(/[-–—/]/g,' ').replace(/[^\p{L}\p{N}\s]/gu,'').replace(/\s+/g,' ').trim();
 const reviewId=s=>String(s).toLowerCase().replace(/[^\p{L}\p{N}\s]/gu,'').trim();
 const mix=(arr,n)=>{if(!arr.length)return [];const k=n%arr.length;return [...arr.slice(k),...arr.slice(0,k)];};
-let session=null, idx=0, answered=false, result=null, selected=[], matched=[], pairLeft=null, optionPick=null;
+let session=null, idx=0, answered=false, result=null, selected=[], matched=[], pairLeft=null, optionPick=null, flashIndex=0,flashOpen=false;
 const btn=(label,action,extra='',klass='')=>'<button type="button" class="btn '+klass+'" data-act="'+action+'" '+extra+'>'+esc(label)+'</button>';
 const reminderSlots={am:['☀️','Sáng','30 phút','Học từ, mẫu câu và ngữ pháp'], pm:['🎧','Chiều','30 phút','Ôn từ sai, trò chơi và nghe chép'],eve:['🎙️','Tối','15 phút','Chỉ luyện nói']};
 const tracks = {
@@ -81,27 +81,83 @@ function setClock(){
 for(const ev of ['pointerdown','keydown','input']) document.addEventListener(ev,()=>{if(Date.now()-lastInput>=90000)lastTick=Date.now();lastInput=Date.now();},{passive:true});
 document.addEventListener('visibilitychange',()=>{lastTick=Date.now();if(!document.hidden){lastInput=Date.now();setClock();}});
 setInterval(updateClock,1000);
-function chime(ok){
- if(!state.sound)return;
- try{audioCtx??=new (window.AudioContext||window.webkitAudioContext)();audioCtx.resume().catch(()=>{});const start=audioCtx.currentTime;[...(ok?[523,659,784]:[330,247])].forEach((hz,i)=>{const o=audioCtx.createOscillator(),g=audioCtx.createGain(),t=start+.08*i;o.frequency.value=hz;o.type='sine';g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.10,t+.018);g.gain.exponentialRampToValueAtTime(.0001,t+.12);o.connect(g);g.connect(audioCtx.destination);o.start(t);o.stop(t+.13);});}catch{}
+const fx={
+ correct:[523,659,784], wrong:[392,311], tile:[784], tap:[588],
+ start:[392,523,659], complete:[523,659,784,1047], match:[659,880], next:[622,784],
+};
+let ambient=null,musicOn=false;
+try{musicOn=localStorage.getItem('eos-music-v1')==='on';}catch{}
+function music(){
+ if(!musicOn||document.hidden||surface==='welcome'||surface==='auth'||player||rec?.state==='recording'||recordPending){ambient?.pause();return;}
+ if(!ambient){ambient=new Audio('capy-lofi.mp3');ambient.loop=true;ambient.volume=.55;}
+ if(ambient.paused)ambient.play().catch(()=>{});
 }
-function nav(){
- return '<nav class="actions eosnav" aria-label="Chức năng">'+btn('🗺 Lộ trình','home')+btn('📝 Test','tests')+btn('🔁 Ôn từ','review',due().length?'':'disabled')+btn('🔔 Nhắc học','reminder')+btn(state.sound?'🔊 Bật âm':'🔇 Tắt âm','sound','','sound-btn')+btn('👤 Tài khoản','account')+'</nav>';
+function fxSound(kind){
+ if(!state.sound)return;
+ try{
+  audioCtx??=new (window.AudioContext||window.webkitAudioContext)();audioCtx.resume().catch(()=>{});
+  const start=audioCtx.currentTime, notes=fx[kind]||fx.tap;
+  notes.forEach((hz,i)=>{
+   const o=audioCtx.createOscillator(),g=audioCtx.createGain(),t=start+.072*i;
+   o.frequency.value=hz;o.type='sine';g.gain.setValueAtTime(.0001,t);
+   g.gain.exponentialRampToValueAtTime(notes.length===1?.035:.085,t+.014);
+   g.gain.exponentialRampToValueAtTime(.0001,t+.125);o.connect(g);g.connect(audioCtx.destination);o.start(t);o.stop(t+.132);
+  });
+ }catch{}
+}
+function chime(ok){fxSound(ok?'correct':'wrong');}
+function enter(view,focus=false){
+ surface=view;root.classList.toggle('lesson-mode',view==='lesson');
+ root.classList.toggle('welcome-mode',view==='welcome'||view==='auth');
+ root.classList.toggle('eos-shell',!['welcome','auth','lesson'].includes(view));
+ if(focus)window.scrollTo(0,0);
+ music();
+}
+const symbols={
+ home:'<path d="M2 11.5 12 3l10 8.5" fill="none" stroke="#ff675c" stroke-width="4"/><path d="M5.5 10.5h13V21H5.5z" fill="#ffc34e"/><path d="M10 15h4v6h-4z" fill="#99602f"/>',
+ review:'<path d="M4 6h16v14H4z" fill="#fdbf3d"/><path d="M3 7h18M7 4v16M17 4v16" fill="none" stroke="#c37a24" stroke-width="3"/><path d="M10 12h4v4h-4z" fill="#fff1b0"/>',
+ test:'<path d="M8 4h8v4c0 4-2 6-4 6S8 12 8 8zM5 5H3c0 5 2 7 5 7m11-7h2c0 5-2 7-5 7M12 14v4m-5 2h10" fill="none" stroke="#df8c13" stroke-width="3"/>',
+ remind:'<path d="M7 10a5 5 0 0 1 10 0c0 5 3 5 3 7H4c0-2 3-2 3-7ZM10 20h4" fill="none" stroke="#d6509e" stroke-width="3"/><circle cx="17.5" cy="5" r="3" fill="#f591cf"/>',
+ profile:'<circle cx="12" cy="12" r="10" fill="#9b65d7"/><path d="M7 17a5 5 0 0 1 10 0M12 11a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z" stroke="#fff" stroke-width="2" fill="none"/>',
+ star:'<path d="M12 2.7 15 9l6.9 1-5 4.9 1.2 6.8-6.1-3.2-6.1 3.2 1.2-6.8-5-4.9L9 9Z" fill="currentColor"/>',
+};
+const icon=x=>'<svg viewBox="0 0 24 24" width="28" height="28" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">'+symbols[x]+'</svg>';
+function nav(on='home'){
+ const tabs=[['home','home','Lộ trình'],['review','reviewHub','Ôn từ'],['test','tests','Test'],['remind','reminder','Nhắc học'],['profile','settings','Hồ sơ']];
+ return '<nav class="bottomnav" aria-label="Điều hướng chính">'+tabs.map(([i,act,label])=>'<button type="button" class="tab-btn '+(act===on?'current':'')+'" data-act="'+act+'" aria-label="'+label+'" '+(act===on?'aria-current="page"':'')+'><span class="tab-icon">'+icon(i)+'</span><span>'+label+'</span></button>').join('')+'</nav>';
+}
+function welcome(){
+ endMedia();if(clockRunning)stopClock();session=null;enter('welcome',true);
+ root.innerHTML='<section class="launch"><div class="launch-brand"><img src="capy.svg" width="210" height="190" alt="Capy đội mũ bảo hộ"><h1>English on Site</h1><p>Mỗi ngày một bước, tự tin nói tiếng Anh công trường.</p></div><div class="launch-actions">'+btn('Bắt đầu ngay','guest','','primary')+btn('Tôi đã có tài khoản','loginOpen','','outline-green')+'<p class="notice">Học ngay không cần tài khoản. Đăng nhập để đồng bộ tiến độ.</p></div></section>';
 }
 function clockCard(){
  const {carry,seconds,remaining}=totals(), goal=dailyGoal+carry;
  return '<section class="panel clock"><h2>Mục tiêu hôm nay</h2><strong class="metric">'+Math.floor(seconds/60)+' <small>/ '+Math.ceil(goal/60)+' phút</small></strong><progress aria-label="Mục tiêu thời gian hôm nay" max="'+goal+'" value="'+Math.min(goal,seconds)+'"></progress><p class="notice">'+(carry?'75 phút + '+Math.ceil(carry/60)+' phút học bù. ':'75 phút mỗi ngày. ')+(remaining?'Còn '+Math.ceil(remaining/60)+' phút.':'Đã đủ mục tiêu hôm nay.')+' Học dư không trừ vào ngày mai.</p></section>';
 }
-function home(){
- endMedia();
- root.classList.remove('lesson-mode');
- if(clockRunning)stopClock();
- session=null;
- const nAll=LESSONS.reduce((n,_,i)=>n+Object.keys(tracks).filter(t=>state.done[i+'-'+t]).length,0);
- root.innerHTML=nav()+'<section class="hero hascapy"><div><span class="tag">ENGLISH • CONSTRUCTION</span><h1>Tiếng Anh công trường</h1><p>5 chặng, 190 bài luyện theo tình huống công trường. Chọn kỹ năng theo thứ tự phù hợp với mình.</p></div><figure class="capyhero"><img src="capy.svg" alt="" width="160" height="145"><figcaption>Capy công trường</figcaption></figure></section><div class="grid">'+clockCard()+'<section class="panel"><h2>Tiến độ của bạn</h2><p><strong>'+nAll+' / 30</strong> ô kỹ năng hoàn thành</p><p class="notice">'+due().length+' từ đến hạn ôn. Những từ trả lời sai quay lại vào ngày hôm sau.</p><p class="notice">Đồng hồ chỉ chạy trong bài học, dừng khi ẩn tab hoặc không tương tác 90 giây.</p></section></div><section class="space"><h2>Bản đồ học tập</h2><ol class="roadmap">'+LESSONS.map((a,i)=>{
- const n=Object.keys(tracks).filter(t=>state.done[i+'-'+t]).length;
- return '<li><span class="badge '+(n===6?'done':'')+'">'+(n===6?'✓':i+1)+'</span><article class="panel"><div class="row"><h3>Chặng '+(i+1)+' · '+esc(a.title)+'</h3><span class="pill">'+n+'/6</span></div><p class="muted">'+esc(a.goal)+'</p><div class="skillgrid">'+Object.entries(tracks).map(([t,[icon,nam,desc]])=>btn((state.done[i+'-'+t]?'✓ ':icon+' ')+nam+' · '+practiceCount(i,t),'start','data-i="'+i+'" data-track="'+t+'" title="'+esc(desc)+'"',state.done[i+'-'+t]?'ok':'')).join('')+'</div></article></li>';
- }).join('')+'</ol></section>'+historyPanel()+'<p class="notice space">Không đăng nhập thì tiến độ chỉ lưu trên trình duyệt này.</p>';
+function home(scroll=false){
+ if(surface==='lesson')endMedia();
+ if(clockRunning)stopClock();session=null;enter('home',scroll);
+ const names={vocabulary:'Từ vựng',listening:'Nghe',reading:'Đọc',writing:'Viết',grammar:'Ngữ pháp',speaking:'Nói'};
+ const spec=Object.keys(tracks);
+ const stagesDone=LESSONS.map((l,i)=>spec.filter(t=>state.done[i+'-'+t]).length);
+ const nextStage=Math.max(0,stagesDone.findIndex(n=>n<spec.length));
+ const i=activeStage??(stagesDone.every(n=>n===spec.length)?LESSONS.length-1:nextStage), a=LESSONS[i];
+ const next=spec.find(t=>!state.done[i+'-'+t]);
+ let streak=0;
+ for(let dayOffset=state.study[day()]>=60?0:-1;dayOffset>-731&&state.study[day(dayOffset)]>=60;dayOffset--)streak++;
+ const mark=[0,-1,1,0,1,-1];
+ root.innerHTML=nav()+'<section class="roadmap" aria-label="Lộ trình học"><div class="path-stats"><button class="path-cap" data-act="settings" aria-label="Hồ sơ"><img src="capy.svg" width="50" height="47" alt=""></button><span aria-label="Giọng Anh Úc">🇦🇺 <b>EN–AU</b></span><span title="Số ngày liên tiếp đã học ít nhất 1 phút">🔥 <b>'+streak+'</b></span><span title="Tổng kỹ năng đã hoàn tất">⭐ <b>'+stagesDone.reduce((a,b)=>a+b,0)+'/30</b></span></div><div class="path-banner"><span>CHẶNG '+(i+1)+' / '+LESSONS.length+'</span><h1>'+esc(a.title)+'</h1><p>'+esc(a.goal)+'</p></div><div class="stagepick" aria-label="Chọn chặng">'+LESSONS.map((l,j)=>btn(String(j+1),'stage','data-i="'+j+'" aria-label="Chặng '+(j+1)+': '+esc(l.title)+'" aria-pressed="'+(i===j)+'"',i===j?'chosen':'')).join('')+'</div><div class="lesson-path"><img class="path-guide" src="capy.svg" width="136" height="124" alt=""><ol class="path-nodes">'+spec.map((t,j)=>{
+   const [symbol,title]=tracks[t],done=!!state.done[i+'-'+t], target=t===next, label=names[t];
+   return '<li class="path-step bend-'+(mark[j]+1)+'">'+(target?'<span class="speech-tag">BẮT ĐẦU</span>':'')+'<button type="button" class="path-node '+(done?'path-done':target?'path-next':'')+'" data-act="start" data-i="'+i+'" data-track="'+t+'" aria-label="'+title+' · '+practiceCount(i,t)+(done?' · Đã hoàn tất':'')+'">'+(done?'✓':target?icon('star'):symbol)+'</button><b>'+label+'</b></li>';
+  }).join('')+'</ol></div></section><div class="path-goal">'+clockCard()+'</div>'+historyPanel();
+}
+function reviewHub(){
+ if(clockRunning)stopClock();session=null;enter('review',true);const items=due(), queued=Object.values(state.queue);
+ root.innerHTML=nav('reviewHub')+'<section class="panel app-pane"><span class="tag">ÔN TỪ</span><h1>Ôn cùng Capy</h1><p><strong>'+items.length+'</strong> từ đến hạn. Từ trả lời sai sẽ quay lại từ ngày mai.</p>'+btn('Bắt đầu ôn','review',items.length?'':'disabled','primary')+(items.length?'':queued.length?'<p class="space notice">Lần ôn tiếp theo: '+esc(displayDate(queued.map(x=>x.when).sort()[0]))+'.</p>':'<p class="space notice">Chưa có từ cần ôn. Làm vài bài từ vựng để tạo bộ ôn riêng.</p>')+'</section>';
+}
+function settings(){
+ if(clockRunning)stopClock();session=null;enter('settings',true);
+ root.innerHTML=nav('settings')+'<section class="panel app-pane"><span class="tag">HỒ SƠ</span><h1>Tài khoản và âm thanh</h1>'+btn('Quản lý tài khoản','account','','primary')+'<h2 class="space">Âm thanh</h2><label class="switch-row"><span><b>Nhạc nền</b><small>Nhạc nhẹ, tự dừng khi nghe mẫu hoặc thu âm.</small></span><input id="music-toggle" data-toggle="music" type="checkbox" '+(musicOn?'checked':'')+'></label><label class="switch-row"><span><b>Hiệu ứng âm thanh</b><small>Âm báo chọn, đúng, sai và hoàn tất bài.</small></span><input id="sfx-toggle" data-toggle="sfx" type="checkbox" '+(state.sound?'checked':'')+'></label></section>'+historyPanel();
 }
 function historyPanel(){
  const rows=Object.entries(state.study).sort(([a],[b])=>b.localeCompare(a)).slice(0,14);
@@ -123,10 +179,9 @@ function testPlan(){
  return {start,interval,runs};
 }
 function tests(){
- root.classList.remove('lesson-mode');
- session=null;if(clockRunning)stopClock();
+ session=null;if(clockRunning)stopClock();enter('tests',true);
  const plan=testPlan(), upcoming=plan.runs.find(x=>!x.due), missed=plan.runs.filter(x=>x.due&&!x.result).slice(-3).reverse(), recent=Object.entries(state.testResults).sort(([a],[b])=>b.localeCompare(a)).slice(0,7);
- root.innerHTML=nav()+'<section class="panel space"><h1>Lịch kiểm tra</h1><p>Bài kiểm tra 15 câu về đọc, nghe và ngữ pháp qua 5 tình huống. Lịch theo giờ địa phương trên thiết bị.</p><form id="testConfig" class="testform"><label>Ngày bắt đầu<input name="date" type="date" value="'+esc(plan.start)+'" required></label><label>Chu kỳ<select name="cadence"><option value="3" '+(plan.interval===3?'selected':'')+'>Mỗi 3 ngày</option><option value="7" '+(plan.interval===7?'selected':'')+'>Hằng tuần</option></select></label><label>Giờ kiểm tra<input name="time" type="time" value="'+esc(state.testTime)+'" required></label><button class="btn primary">Lưu lịch</button></form></section><section class="panel space"><h2>Mốc tiếp theo</h2><p>'+ (upcoming?displayDate(upcoming.date)+' lúc '+esc(state.testTime):'Chưa có lịch.')+'</p><div class="actions">'+btn('Làm bài thử','practice')+'</div>'+(missed.length?'<h3 class="space">Đến hạn hoặc chưa làm</h3>'+missed.map(x=>'<div class="row space"><span>'+displayDate(x.date)+' · '+esc(state.testTime)+'</span>'+btn('Làm bài','scheduled','data-track="'+esc(x.key)+'"','primary')+'</div>').join(''):'')+'</section><section class="panel space"><h2>Kết quả</h2>'+(recent.length?recent.map(([k,r])=>'<p>'+displayDate(k.slice(0,10))+' · '+esc(k.slice(11,16))+(k.includes('#practice')?' · Bài thử':'')+' · '+r.good+'/'+r.count+'</p>').join(''):'<p>Chưa có bài kiểm tra hoàn thành.</p>')+'</section>';
+ root.innerHTML=nav('tests')+'<section class="panel app-pane"><h1>Lịch kiểm tra</h1><p>Bài kiểm tra 15 câu về đọc, nghe và ngữ pháp qua 5 tình huống. Lịch theo giờ địa phương trên thiết bị.</p><form id="testConfig" class="testform"><label>Ngày bắt đầu<input name="date" type="date" value="'+esc(plan.start)+'" required></label><label>Chu kỳ<select name="cadence"><option value="3" '+(plan.interval===3?'selected':'')+'>Mỗi 3 ngày</option><option value="7" '+(plan.interval===7?'selected':'')+'>Hằng tuần</option></select></label><label>Giờ kiểm tra<input name="time" type="time" value="'+esc(state.testTime)+'" required></label><button class="btn primary">Lưu lịch</button></form></section><section class="panel space"><h2>Mốc tiếp theo</h2><p>'+ (upcoming?displayDate(upcoming.date)+' lúc '+esc(state.testTime):'Chưa có lịch.')+'</p><div class="actions">'+btn('Làm bài thử','practice')+'</div>'+(missed.length?'<h3 class="space">Đến hạn hoặc chưa làm</h3>'+missed.map(x=>'<div class="row space"><span>'+displayDate(x.date)+' · '+esc(state.testTime)+'</span>'+btn('Làm bài','scheduled','data-track="'+esc(x.key)+'"','primary')+'</div>').join(''):'')+'</section><section class="panel space"><h2>Kết quả</h2>'+(recent.length?recent.map(([k,r])=>'<p>'+displayDate(k.slice(0,10))+' · '+esc(k.slice(11,16))+(k.includes('#practice')?' · Bài thử':'')+' · '+r.good+'/'+r.count+'</p>').join(''):'<p>Chưa có bài kiểm tra hoàn thành.</p>')+'</section>';
 }
 function startTest(key){
  window.scrollTo(0,0);
@@ -134,26 +189,29 @@ function startTest(key){
  const questions=BANK.flatMap((_,i)=>['reading','grammar','listening'].map((t,j)=>{const q=steps(i,t).filter(x=>x.options);return q[(seed+i+j)%q.length];}));
  session={i:0,t:'test',testKey:key||day()+'@'+new Date().toTimeString().slice(0,5)+'#practice',steps:questions,good:0};idx=0;restart();beginClock();draw();
 }
-function account(){
- root.classList.remove('lesson-mode');
- if(clockRunning)stopClock();session=null;
- root.innerHTML=nav()+'<section class="panel space" id="account-box"><h1>Tài khoản học</h1><p>Đang kiểm tra cấu hình tài khoản…</p></section>';
- if(window.EOSAccount)window.EOSAccount.draw(document.querySelector('#account-box'));
- else document.querySelector('#account-box').innerHTML='<h1>Tài khoản học</h1><p>Đồng bộ tài khoản chưa được kết nối. Tiến độ vẫn lưu riêng trên trình duyệt này.</p>';
+function account(from='settings',mode='login'){
+ if(clockRunning)stopClock();session=null;afterAuth=from;enter('auth',true);
+ root.innerHTML='<section class="auth-page"><div class="auth-top">'+btn('‹','authBack','aria-label="Quay lại"','exit')+'<span>English on Site</span></div><div id="account-box"><h1>Đăng nhập</h1><p>Đang mở biểu mẫu…</p></div></section>';
+ const box=document.querySelector('#account-box');box.dataset.mode=mode;
+ if(window.EOSAccount)window.EOSAccount.draw(box);
 }
-const restart=()=>{answered=false;result=null;selected=[];matched=[];pairLeft=null;optionPick=null;};
+const restart=()=>{answered=false;result=null;selected=[];matched=[];pairLeft=null;optionPick=null;flashIndex=0;flashOpen=false;};
 function start(i,t){window.scrollTo(0,0);session={i,t,steps:t==='review'?due().map(x=>({type:'vocab',...x,review:true})):steps(i,t),good:0};idx=0;restart();beginClock();draw();}
 const labels={reading:'Đọc tình huống',learn:'Thẻ từ',grammar:'Ngữ pháp',vocab:'Gõ từ tiếng Anh',order:'Xếp câu',match:'Nối cặp',fill:'Điền từ',fix:'Sửa lỗi',work:'Áp dụng vào việc',listen:'Nghe chọn ý',dictation:'Nghe và chép lại',role:'Nghe mẫu và luyện nói',warmup:'Khởi động · 3 phút',retake:'Nói lại · 4 phút'};
 function draw(){
- root.classList.add('lesson-mode');
+ enter('lesson');
  const s=session, st=s.steps[idx], a=LESSONS[s.i];
- if(!st){stopClock();if(s.t==='test'&&s.testKey){state.testResults[s.testKey]={good:s.good,count:s.steps.length};store();}else if(s.t!=='review'&&s.t!=='test'){state.done[s.i+'-'+s.t]=true;store();}root.innerHTML='<section class="panel session"><span class="tag">HOÀN TẤT</span><h1>Phiên học đã xong!</h1><p>'+(s.steps.some(x=>isScored(x.type))?'Đúng '+s.good+'/'+s.steps.filter(x=>isScored(x.type)).length+' bài có chấm. ':'Đã làm xong '+practiceCount(s.i,s.t)+' bài thực hành. ')+''+(s.t==='review'?'Từ còn sai sẽ xuất hiện lại ngày mai.':'Mở bài kế tiếp khi bạn sẵn sàng.')+'</p><div class="actions">'+btn('Về lộ trình','home','','primary')+'</div></section>';return;}
+ if(!st){stopClock();fxSound('complete');if(s.t==='test'&&s.testKey){state.testResults[s.testKey]={good:s.good,count:s.steps.length};store();}else if(s.t!=='review'&&s.t!=='test'){state.done[s.i+'-'+s.t]=true;store();}root.innerHTML='<section class="panel session"><span class="tag">HOÀN TẤT</span><h1>Phiên học đã xong!</h1><p>'+(s.steps.some(x=>isScored(x.type))?'Đúng '+s.good+'/'+s.steps.filter(x=>isScored(x.type)).length+' bài có chấm. ':'Đã làm xong '+practiceCount(s.i,s.t)+' bài thực hành. ')+''+(s.t==='review'?'Từ còn sai sẽ xuất hiện lại ngày mai.':'Mở bài kế tiếp khi bạn sẵn sàng.')+'</p><div class="actions">'+btn('Về lộ trình','home','','primary')+'</div></section>';return;}
  const input='<form id="answerForm"><label for="answer">Câu trả lời</label><input id="answer" type="text" autocomplete="off" spellcheck="false" '+(answered?'disabled':'required')+' value="'+esc(result?.value)+'"></form>';
  const audioButtons=voiceBubble('listen','Nghe câu này');
  const option=(label,j)=>btn(label,'choose','data-j="'+j+'" aria-pressed="'+(optionPick===j)+'" '+(answered?'disabled':''),answered&&j===0?'ok':optionPick===j?(answered?'wrong chosen':'chosen'):'');
  let html='';
  switch(st.type){
- case 'learn': html='<p>Tự nhắc lại nghĩa rồi mở thẻ để kiểm. Các cụm sẽ xuất hiện trong bài luyện ngay sau đây.</p><div class="stack">'+allTerms(s.i).map(([w,d,why])=>'<details class="card"><summary>'+esc(d)+'</summary><p class="big" lang="en-AU">'+esc(w)+'</p><p class="notice">'+esc(why)+'</p></details>').join('')+'</div>';break;
+ case 'learn': {
+  const terms=allTerms(s.i),[word,meaning,note]=terms[flashIndex];
+  html='<p>Chạm thẻ để lật Anh–Việt.</p><div class="flash-deck"><div class="flash-count" id="flashCount">THẺ '+(flashIndex+1)+' / '+terms.length+'</div><button type="button" class="flash-card '+(flashOpen?'flipped':'')+'" data-act="flip" aria-pressed="'+flashOpen+'" aria-label="'+esc((flashOpen?'Tiếng Anh: '+word:'Tiếng Việt: '+meaning)+'. Chạm để lật thẻ.')+'"><span class="flash-inner"><span class="flash-face flash-front" aria-hidden="'+flashOpen+'"><span class="flash-label">TIẾNG VIỆT</span><strong>'+esc(meaning)+'</strong><span class="flash-hint">↻ Chạm để lật</span></span><span class="flash-face flash-back" lang="en-AU" aria-hidden="'+(!flashOpen)+'"><span class="flash-label" lang="vi">TIẾNG ANH</span><strong>'+esc(word)+'</strong><span class="flash-hint" lang="vi">↻ Chạm để lật</span></span></span></button><p class="flash-note" '+(flashOpen?'':'hidden')+'>'+esc(note)+'</p><div class="flash-nav">'+btn('‹ Thẻ trước','flashPrev',flashIndex===0?'disabled':'')+btn('Thẻ sau ›','flashNext',flashIndex>=terms.length-1?'disabled':'')+'</div></div>';break;
+ }
+
  case 'grammar': html='<div class="tip">'+esc(a.rule)+'</div><p>Dành 5 phút tự đặt hai câu: một câu về việc đã xong và một câu về bước tiếp theo. Sau đó làm bài kiểm tra.</p>';break;
  case 'vocab': html='<p>Dịch cụm sau sang tiếng Anh.</p><div class="card big">'+esc(st.prompt)+'</div>'+input;break;
  case 'fill': html='<p>Điền cụm từ còn thiếu.</p><div class="card big" lang="en-AU">'+esc(st.prompt)+'</div>'+input;break;
@@ -203,10 +261,10 @@ function grade(st,value,isCorrect){
 function voiceBubble(part,label){
  return '<div class="voice-scene"><img src="capy.svg" alt="" width="108" height="98"><div class="voice-bubble">'+btn('▶ '+label,'speak','data-part="'+part+'" data-speed="1"','voice-main')+btn('Nghe chậm','speak','data-part="'+part+'" data-speed="0.78"','voice-slow')+'</div></div><p class="notice voice-label" id="voiceHint" role="status">Âm mẫu AI · Anh Úc</p>';
 }
-let player=null, rec=null, stream=null, capTimer=null, clipUrl=null, mediaSeq=0;
+let player=null, rec=null, stream=null, capTimer=null, clipUrl=null, mediaSeq=0,recordPending=false;
 function stopVoice(){if(player){player.pause();player=null;}window.speechSynthesis?.cancel();}
 function closeRecording(){
- ++mediaSeq;clearTimeout(capTimer);capTimer=null;
+ ++mediaSeq;recordPending=false;clearTimeout(capTimer);capTimer=null;
  if(rec?.state==='recording'){rec.onstop=null;rec.stop();}
  rec=null;stream?.getTracks().forEach(t=>t.stop());stream=null;
  if(clipUrl){URL.revokeObjectURL(clipUrl);clipUrl=null;}
@@ -219,10 +277,10 @@ function speak(t,rate){
  if(!file){say('Chưa có clip cho câu này.');return;}
  if(rec?.state==='recording'){say('Dừng thu âm trước khi nghe câu mẫu.');return;}
  document.querySelector('#recordPlayback')?.pause();stopVoice();
- const current=player=new Audio(file);current.playbackRate=Number(rate)||1;
+ const current=player=new Audio(file);music();current.playbackRate=Number(rate)||1;
  say('Đang phát · Anh Úc'+(current.playbackRate<1?' · tốc độ chậm':''));
- const fail=()=>{if(player===current){player=null;say('Không phát được audio. Kiểm tra mạng rồi thử lại.');}};
- current.onended=()=>{if(player===current){player=null;say('Âm mẫu AI · Anh Úc');}};
+ const fail=()=>{if(player===current){player=null;music();say('Không phát được audio. Kiểm tra mạng rồi thử lại.');}};
+ current.onended=()=>{if(player===current){player=null;music();say('Âm mẫu AI · Anh Úc');}};
  current.onerror=fail;current.play().catch(fail);
 }
 async function toggleRecord(button){
@@ -232,29 +290,29 @@ async function toggleRecord(button){
  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){
   msg.textContent='Máy không thu âm được ở chế độ này. Bạn vẫn có thể nghe câu mẫu và nói lại.';return;
  }
- stopVoice();closeRecording();const seq=mediaSeq;out.hidden=true;out.removeAttribute('src');button.disabled=true;
+ stopVoice();closeRecording();recordPending=true;music();const seq=mediaSeq;out.hidden=true;out.removeAttribute('src');button.disabled=true;
  msg.textContent='Đang xin quyền mic…';
  try{
   const input=await navigator.mediaDevices.getUserMedia({audio:true});
   if(seq!==mediaSeq||!button.isConnected){input.getTracks().forEach(t=>t.stop());return;}
   stream=input;const r=rec=new MediaRecorder(stream), chunks=[];
   r.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
-  r.onerror=()=>{closeRecording();msg.textContent='Không thu được. Bạn có thể thử lại.';button.textContent='🎙 Nhấn để nói';button.disabled=false;};
+  r.onerror=()=>{closeRecording();music();msg.textContent='Không thu được. Bạn có thể thử lại.';button.textContent='🎙 Nhấn để nói';button.disabled=false;};
   r.onstop=()=>{
-   stream?.getTracks().forEach(t=>t.stop());stream=null;rec=null;clearTimeout(capTimer);
+   stream?.getTracks().forEach(t=>t.stop());stream=null;rec=null;clearTimeout(capTimer);music();
    if(seq!==mediaSeq||!out.isConnected)return;
    button.textContent='🎙 Thu lại';
    if(!chunks.length){msg.textContent='Chưa thu được âm thanh. Bạn thử lại nhé.';return;}
-   clipUrl=URL.createObjectURL(new Blob(chunks,{type:r.mimeType||chunks[0].type}));out.src=clipUrl;out.hidden=false;msg.textContent='Nghe lại bản thu của bạn rồi so với câu mẫu.';
+   clipUrl=URL.createObjectURL(new Blob(chunks,{type:r.mimeType||chunks[0].type}));out.onplay=()=>ambient?.pause();out.onpause=out.onended=music;out.src=clipUrl;out.hidden=false;msg.textContent='Nghe lại bản thu của bạn rồi so với câu mẫu.';
   };
-  r.start();button.textContent='■ Dừng thu âm';msg.textContent='Đang thu… Bấm dừng khi đã nói xong.';
+  r.start();recordPending=false;button.textContent='■ Dừng thu âm';msg.textContent='Đang thu… Bấm dừng khi đã nói xong.';
   capTimer=setTimeout(()=>{if(r.state==='recording')r.stop();},60000);
- }catch{if(seq===mediaSeq){closeRecording();msg.textContent='Không mở được mic. Kiểm tra quyền mic hoặc nói lại không cần thu.';}}
+ }catch{if(seq===mediaSeq){closeRecording();music();msg.textContent='Không mở được mic. Kiểm tra quyền mic hoặc nói lại không cần thu.';}}
  finally{button.disabled=false;}
 }
-document.addEventListener('visibilitychange',()=>{if(document.hidden){stopVoice();if(rec?.state==='recording')rec.stop();}});
+document.addEventListener('visibilitychange',()=>{if(document.hidden){stopVoice();if(rec?.state==='recording')rec.stop();}music();});
 function remind(){
- if(clockRunning)stopClock();const next=day(1);root.innerHTML='<section class="panel session">'+btn('Về lộ trình','home')+'<h1 class="space">Nhắc học</h1><p>Chọn giờ Việt Nam cho 5 ngày. Tải tệp lịch và nhập vào Google Calendar hoặc Lịch trên điện thoại. Web không tự gửi thông báo khi đã đóng.</p><form id="reminderForm"><label for="startDate">Ngày bắt đầu</label><input type="date" id="startDate" value="'+esc(state.reminder.date||next)+'" required>'+Object.entries(reminderSlots).map(([t,[icon,nam,min,desc]])=>'<label for="'+t+'">'+icon+' '+nam+' · '+min+' · '+desc+'</label><input type="time" id="'+t+'" value="'+esc(state.reminder[t])+'" required>').join('')+'<div class="actions"><button class="btn primary">Tải lịch nhắc (.ics)</button></div></form><p id="reminderStatus" role="status" class="space"></p></section>';
+ if(clockRunning)stopClock();session=null;enter('reminder',true);const next=day(1);root.innerHTML=nav('reminder')+'<section class="panel app-pane"><h1>Nhắc học</h1><p>Chọn giờ Việt Nam cho 5 ngày. Tải tệp lịch và nhập vào Google Calendar hoặc Lịch trên điện thoại. Web không tự gửi thông báo khi đã đóng.</p><form id="reminderForm"><label for="startDate">Ngày bắt đầu</label><input type="date" id="startDate" value="'+esc(state.reminder.date||next)+'" required>'+Object.entries(reminderSlots).map(([t,[icon,nam,min,desc]])=>'<label for="'+t+'">'+icon+' '+nam+' · '+min+' · '+desc+'</label><input type="time" id="'+t+'" value="'+esc(state.reminder[t])+'" required>').join('')+'<div class="actions"><button class="btn primary">Tải lịch nhắc (.ics)</button></div></form><p id="reminderStatus" role="status" class="space"></p></section>';
 }
 function calendar(d,time){
  const out=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//English on Site//Learning//EN','CALSCALE:GREGORIAN','X-WR-TIMEZONE:Asia/Ho_Chi_Minh'];
@@ -270,26 +328,40 @@ root.addEventListener('click',async e=>{
  const {act,j,i,track,speed,part}=b.dataset;
  const st=session?.steps[idx], a=session&&LESSONS[session.i];
  switch(act){
- case 'home': window.speechSynthesis?.cancel();home();break;
- case 'reminder':remind();break;
- case 'tests':tests();break;
+ case 'home': case 'guest': fxSound('tap');home(true);break;
+ case 'loginOpen':fxSound('tap');account('welcome','login');break;
+ case 'authBack':if(afterAuth==='welcome')welcome();else settings();break;
+ case 'reviewHub':fxSound('tap');reviewHub();break;
+ case 'settings':fxSound('tap');settings();break;
+ case 'stage':activeStage=Number(i);fxSound('tile');home(false);break;
+ case 'reminder':fxSound('tap');remind();break;
+ case 'tests':fxSound('tap');tests();break;
  case 'practice':startTest(null);break;
  case 'scheduled':if(testPlan().runs.some(x=>x.key===track&&x.due))startTest(track);break;
  case 'sound':state.sound=!state.sound;store();b.textContent=state.sound?'🔊 Bật âm':'🔇 Tắt âm';if(state.sound)chime(true);break;
  case 'account':account();break;
- case 'start':start(Number(i),track);break;
+ case 'start':fxSound('start');start(Number(i),track);break;
  case 'review':start(0,'review');break;
- case 'next':endMedia();idx++;restart();draw();window.scrollTo(0,0);root.querySelector('h2')?.setAttribute('tabindex','-1');root.querySelector('h2')?.focus({preventScroll:true});break;
- case 'tile':{const n=Number(j);selected=selected.includes(n)?selected.filter(x=>x!==n):[...selected,n];draw();break;}
+ case 'next':endMedia();if(idx+1<session.steps.length)fxSound('next');idx++;restart();draw();window.scrollTo(0,0);root.querySelector('h2')?.setAttribute('tabindex','-1');root.querySelector('h2')?.focus({preventScroll:true});break;
+ case 'flip':{
+  fxSound('tile');flashOpen=!flashOpen;const [word,meaning]=allTerms(session.i)[flashIndex];
+  b.classList.toggle('flipped',flashOpen);b.setAttribute('aria-pressed',String(flashOpen));
+  b.setAttribute('aria-label',(flashOpen?'Tiếng Anh: '+word:'Tiếng Việt: '+meaning)+'. Chạm để lật thẻ.');
+  b.querySelector('.flash-front').setAttribute('aria-hidden',String(flashOpen));
+  b.querySelector('.flash-back').setAttribute('aria-hidden',String(!flashOpen));
+  root.querySelector('.flash-note').hidden=!flashOpen;break;
+ }
+ case 'flashPrev':case 'flashNext':flashIndex=Math.max(0,Math.min(allTerms(session.i).length-1,flashIndex+(act==='flashNext'?1:-1)));flashOpen=false;fxSound('tile');draw();root.querySelector('.flash-card')?.focus({preventScroll:true});break;
+ case 'tile':{fxSound('tile');const n=Number(j);selected=selected.includes(n)?selected.filter(x=>x!==n):[...selected,n];draw();break;}
  case 'orderCheck':{const v=selected.map(n=>st.answer.split(' ')[n]).join(' ');grade(st,v,norm(v)===norm(st.answer));break;}
  case 'lhs':pairLeft=Number(j);result=null;draw();break;
  case 'rhs':{
  const n=Number(j);if(pairLeft===null){result={ok:false,text:'Chọn cụm tiếng Anh trước.'};draw();break;}
- const ok=n===pairLeft;chime(ok);if(ok){matched.push(n);if(matched.length===st.pairs.length){answered=true;session.good++;}}
+ const ok=n===pairLeft;fxSound(ok?'match':'wrong');if(ok){matched.push(n);if(matched.length===st.pairs.length){answered=true;session.good++;}}
  else {const [answer,prompt]=st.pairs[pairLeft];state.queue[reviewId(answer)]={answer,prompt,when:day(1)};store();}
  const [word,meaning,why]=st.pairs[pairLeft];result={ok,text:ok?(answered?'Đã nối đúng toàn bộ!':'Đúng cặp rồi!'):'Đáp án đúng: '+word+' · Đã lưu để mai ôn.',meaning:ok?'':meaning,why:ok?'':why};pairLeft=null;draw();break;}
  case 'choose':{
-   optionPick=Number(j);
+   fxSound('tile');optionPick=Number(j);
    for(const c of root.querySelectorAll('[data-act=choose]')) {
     const on=Number(c.dataset.j)===optionPick;c.classList.toggle('chosen',on);c.setAttribute('aria-pressed',String(on));
    }
@@ -303,6 +375,11 @@ root.addEventListener('click',async e=>{
  break;}
  }
 });
+root.addEventListener('change',e=>{
+ const mode=e.target.dataset.toggle;
+ if(mode==='music'){musicOn=e.target.checked;try{localStorage.setItem('eos-music-v1',musicOn?'on':'off');}catch{}music();}
+ if(mode==='sfx'){state.sound=e.target.checked;store();if(state.sound)fxSound('tap');}
+});
 root.addEventListener('input',e=>{if(e.target.dataset.note!==undefined){state.notes[e.target.dataset.note]=e.target.value;store();}});
 root.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='answerForm'){const st=session.steps[idx];const v=document.querySelector('#answer').value;grade(st,v,[st.answer,...(st.also||[])].some(x=>norm(x)===norm(v)));}else if(e.target.id==='testConfig'){const f=new FormData(e.target);state.cadence=f.get('cadence')==='7'?7:3;state.testTime=String(f.get('time'));state.testStart=String(f.get('date'));store();tests();}else if(e.target.id==='reminderForm'){
  const d=document.querySelector('#startDate').value;const r=Object.fromEntries(Object.keys(reminderSlots).map(t=>[t,document.getElementById(t).value]));state.reminder={...r,date:d};store();
@@ -311,10 +388,12 @@ root.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='answerFo
  document.querySelector('#reminderStatus').textContent='Đã tải tệp. Trong Google Calendar trên máy tính: Cài đặt → Nhập và xuất → Nhập. Kiểm tra thông báo trên lịch sau khi nhập.';
 }});
 window.EOSBridge={
-  scope(uid){endMedia();if(clockRunning)stopClock();profileKey=uid?key+':'+uid:key;state=loadState(profileKey);session=null;},
+  scope(uid){endMedia();activeStage=null;if(clockRunning)stopClock();profileKey=uid?key+':'+uid:key;state=loadState(profileKey);session=null;},
   guest(){return loadState(key);},
   progress(){return state;},
   cloud(p){const currentStart=state.startDate;Object.assign(state,p);if(!state.startDate&&currentStart)state.startDate=currentStart;try{localStorage.setItem(profileKey,JSON.stringify(state));}catch{};},
-  home
+  home,
+  authenticated(){fxSound('complete');home(true);},
+  signedOut(){welcome();}
 };
-if((window.location?.search||'').includes('account=1'))account();else home();
+if(new URLSearchParams(window.location.search).get('account')==='1')account('welcome','login');else welcome();

@@ -138,13 +138,19 @@ function show(target=accountBox){
  }else if(user){
   target.innerHTML='<h1>Xác nhận email</h1><p>Mở thư xác nhận của Firebase, rồi quay lại bấm <strong>Đã xác nhận</strong>. Tiến độ chưa tải lên khi email chưa được xác nhận.</p><div class="actions"><button class="btn primary" type="button" data-ac="verify">Đã xác nhận</button><button class="btn" type="button" data-ac="resend">Gửi lại thư</button><button class="btn" type="button" data-ac="logout">Đăng xuất</button></div><p class="notice space" data-account-status role="status"></p>';
  }else{
-  target.innerHTML='<h1>Tài khoản học</h1><p>Dùng cùng email trên điện thoại và máy tính để nối tiếp tiến độ. Bạn vẫn có thể học không cần tài khoản.</p><form class="accountform" autocomplete="on"><label for="eos-email">Email</label><input id="eos-email" type="email" name="email" maxlength="254" required autocomplete="email"><label for="eos-password">Mật khẩu</label><input id="eos-password" type="password" name="password" maxlength="128" autocomplete="current-password" placeholder="Tạo mới: ít nhất 10 ký tự"><div class="actions"><button class="btn primary" type="submit" value="login">Đăng nhập</button><button class="btn" type="submit" value="signup">Tạo tài khoản</button><button class="btn" type="submit" value="reset">Quên mật khẩu</button></div></form><p class="notice space">Xác thực bằng Firebase. Web không lưu mật khẩu hay gửi ghi chú lên máy chủ. Khi dùng chung máy, hãy đăng xuất.</p><p class="notice" data-account-status role="status"></p>';
+  const mode=['signup','reset'].includes(target.dataset.mode)?target.dataset.mode:'login';
+  const title={login:'Đăng nhập',signup:'Tạo tài khoản',reset:'Đặt lại mật khẩu'}[mode];
+  const action=mode==='reset'?'Gửi liên kết':title;
+  const prior=target.querySelector('#eos-email')?.value||'';
+  target.innerHTML='<h1>'+title+'</h1><form class="accountform auth-form" autocomplete="on"><div class="auth-inputs"><label class="sr-only" for="eos-email">Email</label><input id="eos-email" type="email" name="email" maxlength="254" required autocomplete="email" placeholder="Email">'+(mode==='reset'?'':'<div class="auth-pass"><label class="sr-only" for="eos-password">Mật khẩu</label><input id="eos-password" type="password" name="password" maxlength="128" required '+(mode==='signup'?'minlength="10" autocomplete="new-password" placeholder="Mật khẩu (ít nhất 10 ký tự)"':'autocomplete="current-password" placeholder="Mật khẩu"')+'><button class="show-pass" type="button" data-ac="togglePass" aria-label="Hiện mật khẩu" aria-pressed="false"><svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path fill="none" stroke="currentColor" stroke-width="2" d="M2 12s4-6 10-6 10 6 10 6-4 6-10 6S2 12 2 12Z"/><circle cx="12" cy="12" r="3" fill="currentColor"/></svg></button></div>')+'</div><button class="btn primary auth-submit" type="submit" value="'+mode+'">'+action+'</button></form><div class="auth-links">'+(mode==='login'?'<button class="link-btn" type="button" data-ac="reset">Quên mật khẩu</button><button class="btn outline-green" type="button" data-ac="signup">Tạo tài khoản</button>':'<button class="link-btn" type="button" data-ac="login">Về đăng nhập</button>')+'<button class="btn" type="button" data-act="guest">Học không cần tài khoản</button></div><p class="notice" data-account-status role="status"></p><p class="notice auth-note">Tiến độ đồng bộ qua Firebase sau khi xác nhận email. Ghi chú và bản thu chỉ ở trên thiết bị.</p>';
+  target.querySelector('#eos-email').value=prior;
+
  }
  badge(accountStatus);target.onclick=handle;target.onsubmit=submit;
 }
 async function submit(e){
  e.preventDefault();e.stopPropagation();
- const f=e.target, email=f.elements.email.value.trim(), password=f.elements.password.value, action=e.submitter?.value||'login';
+ const f=e.target, email=f.elements.email.value.trim(), password=f.elements.password?.value||'', action=e.submitter?.value||'login';
  if(action==='signup'&&password.length<10){badge('Chọn mật khẩu ít nhất 10 ký tự.');return;}
  if(action==='login'&&!password){badge('Nhập mật khẩu.');return;}
  if(!f.reportValidity())return;
@@ -153,7 +159,7 @@ async function submit(e){
  try{
   await init();
   if(action==='reset'){try{await A.sendPasswordResetEmail(auth,email,RETURN);}catch(er){if(er.code!=='auth/user-not-found')throw er;}badge('Nếu email có tài khoản, bạn sẽ nhận được thư đặt lại mật khẩu.');}
-  if(action==='login'){await A.signInWithEmailAndPassword(auth,email,password);}
+  if(action==='login'){const {user:existing}=await A.signInWithEmailAndPassword(auth,email,password);if(existing.emailVerified){user=existing;activate();window.EOSBridge.authenticated();}}
   if(action==='signup'){
     const {user:created}=await A.createUserWithEmailAndPassword(auth,email,password);
     try{await A.sendEmailVerification(created,RETURN);badge('Đã gửi thư xác nhận. Kiểm tra cả thư rác.');}
@@ -162,15 +168,17 @@ async function submit(e){
  }catch(er){
   const messages={'auth/email-already-in-use':'Email này đã có tài khoản. Hãy đăng nhập hoặc đặt lại mật khẩu.','auth/invalid-credential':'Email hoặc mật khẩu không đúng.','auth/too-many-requests':'Có quá nhiều yêu cầu. Hãy thử lại sau.','auth/network-request-failed':'Chưa kết nối được. Kiểm tra mạng rồi thử lại.'};
   badge(messages[er.code]||'Không thực hiện được. Hãy thử lại sau.');
- }finally{buttons.forEach(b=>b.disabled=false);if(action!=='reset')f.elements.password.value='';}
+ }finally{buttons.forEach(b=>b.disabled=false);if(f.elements.password)f.elements.password.value='';}
 }
 async function handle(e){
  const act=e.target.closest('button[data-ac]')?.dataset.ac;if(!act)return;
  e.preventDefault();e.stopPropagation();
+ if(['login','signup','reset'].includes(act)){accountBox.dataset.mode=act;accountStatus='';show();return;}
+ if(act==='togglePass'){const input=accountBox.querySelector('#eos-password'),b=e.target.closest('button'),showIt=input.type==='password';input.type=showIt?'text':'password';b.setAttribute('aria-pressed',String(showIt));b.setAttribute('aria-label',showIt?'Ẩn mật khẩu':'Hiện mật khẩu');return;}
  try{
   if(act==='resend'){await A.sendEmailVerification(user,RETURN);badge('Đã gửi lại thư xác nhận.');}
-  if(act==='verify'){await A.reload(user);if(!user.emailVerified){badge('Email chưa được xác nhận.');return;}await A.getIdToken(user,true);activate();show();}
-  if(act==='logout'){if(ready){changed(window.EOSBridge.progress(),false);await Promise.race([flush(),new Promise(r=>setTimeout(r,2500))]);}await A.signOut(auth);badge('Đã đăng xuất.');show();}
+  if(act==='verify'){await A.reload(user);if(!user.emailVerified){badge('Email chưa được xác nhận.');return;}await A.getIdToken(user,true);activate();window.EOSBridge.authenticated();}
+  if(act==='logout'){if(ready){changed(window.EOSBridge.progress(),false);await Promise.race([flush(),new Promise(r=>setTimeout(r,2500))]);}await A.signOut(auth);badge('Đã đăng xuất.');window.EOSBridge.signedOut();}
   if(act==='sync'){changed(window.EOSBridge.progress(),true);}
   if(act==='import'){
     const p=imported(window.EOSBridge.guest());
