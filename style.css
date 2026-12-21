@@ -138,3 +138,11 @@ h1,h2,h3{font-weight:950;letter-spacing:-.025em}.btn{min-height:49px;border:2px 
 .record-replay{margin-top:8px}.record-replay[hidden]{display:none}
 .sound-tests{padding-top:12px;border-top:1px solid var(--line)}
 .sound-tests .actions{margin-top:7px}
+.listen-tiles{margin-top:17px}
+.answer-lanes,.word-bank{display:flex;flex-wrap:wrap;align-content:flex-start;align-items:flex-start;gap:8px}
+.answer-lanes{min-height:108px;padding:8px 1px 12px;border-top:2px solid #dcdfe0;border-bottom:2px solid #dcdfe0;background:repeating-linear-gradient(to bottom,transparent 0,transparent 52px,#e3e5e5 52px,#e3e5e5 54px)}
+.lane-placeholder{font-size:.93rem;font-weight:750;color:#737373;padding:8px 4px}
+.word-bank{justify-content:center;padding:13px 0 0}
+.listen-tiles .word-chip,.word-chip-placeholder{min-height:45px;padding:6px 12px;font-size:1.09rem;font-weight:850;border-radius:13px;line-height:1.25}
+.word-chip-placeholder{display:inline-flex;align-items:center;color:transparent;background:#e6e8e8;border:2px solid transparent;border-bottom-width:4px;user-select:none}
+@media(max-width:420px){.listen-tiles .word-chip,.word-chip-placeholder{padding-inline:9px;font-size:1.03rem}.word-bank,.answer-lanes{gap:6px}}

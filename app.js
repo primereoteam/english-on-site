@@ -294,7 +294,32 @@ function account(from='settings',mode='login'){
 }
 const restart=()=>{answered=false;result=null;selected=[];matched=[];pairLeft=null;optionPick=null;flashIndex=0;flashOpen=false;};
 function start(i,t){window.scrollTo(0,0);session={i,t,steps:t==='review'?due().map(x=>({type:'vocab',...x,review:true})):steps(i,t),good:0};idx=0;restart();beginClock();draw();}
-const labels={reading:'Đọc tình huống',learn:'Thẻ từ',grammar:'Ngữ pháp',vocab:'Gõ từ tiếng Anh',order:'Xếp câu',match:'Nối cặp',fill:'Điền từ',fix:'Sửa lỗi',work:'Áp dụng vào việc',listen:'Nghe chọn ý',dictation:'Nghe và chép lại',role:'Nghe mẫu và luyện nói',warmup:'Khởi động · 3 phút',retake:'Nói lại · 4 phút'};
+const labels={reading:'Đọc tình huống',learn:'Thẻ từ',grammar:'Ngữ pháp',vocab:'Gõ từ tiếng Anh',order:'Xếp câu',match:'Nối cặp',fill:'Điền từ',fix:'Sửa lỗi',work:'Áp dụng vào việc',listen:'Nghe chọn ý',dictation:'Nghe và xếp câu',role:'Nghe mẫu và luyện nói',warmup:'Khởi động · 3 phút',retake:'Nói lại · 4 phút'};
+function wordsOf(st){
+ return String(st.answer||'').trim().split(/\s+/).map(w=>w.replace(/^[“"([{]+|[,.!?;:”"\])}]+$/g,'')).filter(Boolean);
+}
+function shuffledWords(st,words){
+ const options=words.map((_,j)=>j);
+ let seed=[...(st.kid||st.answer)].reduce((n,c)=>(Math.imul(n,31)+c.charCodeAt(0))>>>0,2166136261);
+ for(let i=options.length-1;i>0;i--){
+  seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+  const j=seed%(i+1);[options[i],options[j]]=[options[j],options[i]];
+ }
+ if(options.length>1&&options.every((j,i)=>words[j]===words[i]))options.push(options.shift());
+ return options;
+}
+function listenWordBank(st){
+ const words=wordsOf(st), order=shuffledWords(st,words);
+ const item=(j,on)=>btn(words[j],'tile','data-j="'+j+'" aria-label="'+esc(words[j]+(on?', bỏ khỏi câu':', thêm vào câu'))+'" '+(answered?'disabled':''),on?'word-chip chosen':'word-chip');
+ return '<section class="listen-tiles" aria-label="Xếp các từ thành câu"><div id="words-selected" class="answer-lanes" aria-label="Câu đang xếp">'+
+ (selected.length?selected.map(j=>item(j,true)).join(''):'<span class="lane-placeholder">Câu của bạn sẽ hiện ở đây</span>')+
+ '</div><div id="words-options" class="word-bank" aria-label="Các từ có sẵn">'+order.map(j=>selected.includes(j)?'<span class="word-chip-placeholder" aria-hidden="true">'+esc(words[j])+'</span>':item(j,false)).join('')+'</div></section>';
+}
+function updateListenWordBank(st){
+ const node=root.querySelector('.listen-tiles'), check=root.querySelector('[data-act=orderCheck]');
+ if(node)node.outerHTML=listenWordBank(st);
+ if(check)check.disabled=selected.length!==wordsOf(st).length;
+}
 function draw(){
  enter('lesson');
  const s=session, st=s.steps[idx], unit=st?.origin??s.i,a=LESSONS[unit];
@@ -319,7 +344,7 @@ function draw(){
  case 'match': html='<p>Chọn một cụm tiếng Anh, rồi chọn nghĩa tiếng Việt tương ứng.</p><div class="grid"><div class="stack">'+st.pairs.map(([w],j)=>btn(w,'lhs','data-j="'+j+'" '+(matched.includes(j)?'disabled':''),matched.includes(j)?'ok':pairLeft===j?'chosen':'')).join('')+'</div><div class="stack">'+mix(st.pairs.map((_,j)=>j),1).map(j=>btn(st.pairs[j][1],'rhs','data-j="'+j+'" '+(matched.includes(j)?'disabled':''),matched.includes(j)?'ok':'')).join('')+'</div></div>';break;
  case 'reading': html='<div class="tip" lang="en-AU">'+esc(st.passage)+'</div><p lang="en-AU">'+esc(st.prompt)+'</p><div class="stack space">'+mix(st.options.map((_,j)=>j),idx+s.i+1).map(j=>option(st.options[j],j)).join('')+'</div>';break;
  case 'listen': html='<p>Nghe câu và chọn ý đúng.</p>'+audioButtons+'<div class="stack space">'+mix(st.options.map((_,j)=>j),s.i%3).map(j=>option(st.options[j],j)).join('')+'</div>';break;
- case 'dictation': html='<p>Bấm nghe rồi gõ lại cả câu.</p>'+audioButtons+input+'<details class="space"><summary>Không nghe được? Xem câu để luyện đọc</summary><p lang="en-AU">'+esc(st.answer)+'</p></details>';break;
+ case 'dictation': html='<p>Nghe câu rồi chạm các thẻ từ theo đúng thứ tự. Chạm lại một thẻ để bỏ.</p>'+audioButtons+listenWordBank(st);break;
  case 'work': {
  const k=unit+'-writing-'+st.n;
  html='<p>'+esc(st.prompt)+'</p><label for="note">Bản nháp của bạn</label><textarea id="note" data-note="'+k+'">'+esc(state.notes[k])+'</textarea><details class="tip"><summary>Xem câu mẫu và cách tự kiểm</summary><p lang="en-AU">'+esc(st.model)+'</p><p>'+esc(st.why)+'</p></details>';break;}
@@ -330,12 +355,12 @@ function draw(){
  html='<p><strong>Tình huống '+(st.n+1)+'/3:</strong> '+esc(st.prompt)+'</p>'+voiceBubble('starter',st.starter)+'<div class="recordbox">'+btn('🎙 Nhấn để nói','record','','record-btn')+'<p role="status" id="recordStatus" class="notice">Thu tối đa 60 giây để tự nghe lại. Không gửi bản thu lên mạng.</p><audio id="recordPlayback" playsinline controls preload="metadata" hidden></audio><button type="button" class="btn record-replay" data-act="playRecording" hidden>▶ Nghe lại bản thu</button></div><details class="tip"><summary>Câu hỏi tiếp theo và câu mẫu</summary><p lang="en-AU">'+esc(st.follow)+'</p>'+btn('🔊 Nghe câu hỏi','speak','data-part="follow" data-speed="1"')+'<p class="space" lang="en-AU">'+esc(st.model)+'</p>'+btn('🔊 Nghe câu mẫu','speak','data-part="model" data-speed="1"')+'</details><div class="actions">'+btn('Sao chép để luyện với Wiu','copy')+'</div><p role="status" id="copyStatus"></p><label for="note">Điều muốn sửa khi nói lại</label><textarea id="note" data-note="'+k+'">'+esc(state.notes[k])+'</textarea>' ;break;}
  }
  const feedback=result?'<div role="status" class="feedback capy-feedback '+(result.ok?'':'wrong')+'"><img src="capy.svg" alt="" width="43" height="40"><div><b>'+(result.ok?'Capy: Tốt lắm!':'Capy: Chưa đúng, xem cách sửa nhé.')+'</b><p>'+esc(result.text)+'</p>'+(!result.ok&&result.your?'<p><strong>Bạn trả lời:</strong> '+esc(result.your)+'</p>':'')+(result.meaning?'<p><strong>Nghĩa:</strong> '+esc(result.meaning)+'</p>':'')+(result.why?'<p><strong>Vì sao:</strong> '+esc(result.why)+'</p>':'')+'</div></div>':'';
- const gate=isScored(st.type), choice=Boolean(st.options), form=['vocab','fill','fix','dictation'].includes(st.type);
+ const gate=isScored(st.type), choice=Boolean(st.options), form=['vocab','fill','fix'].includes(st.type);
  const next=btn(idx===s.steps.length-1?'Hoàn tất':'Tiếp tục','next',gate&&!answered?'disabled':'','primary');
  const check=answered||!gate||st.type==='match'?next:form
   ?'<button class="btn primary" form="answerForm" type="submit">Kiểm tra</button>'
   :choice?btn('Kiểm tra','choiceCheck',optionPick===null?'disabled':'','primary')
-  :btn('Kiểm tra','orderCheck',selected.length===st.answer.split(' ').length?'':'disabled','primary');
+  :btn('Kiểm tra','orderCheck',selected.length===(st.type==='dictation'?wordsOf(st):st.answer.split(' ')).length?'':'disabled','primary');
  root.innerHTML='<section class="session practice-screen"><div class="bar">'+btn('×','home','aria-label="Thoát bài học"','exit')+'<progress aria-label="Tiến độ phiên" max="'+s.steps.length+'" value="'+(idx+Number(answered))+'"></progress><span class="counter">'+(idx+1)+'/'+s.steps.length+'</span></div><article class="prompt-sheet"><div class="row"><span class="tag sun">'+(s.t==='review'?'Ôn đến hạn':s.t==='test'?'Kiểm tra':s.t==='repair'?'Sửa lỗi':s.t==='quick'?'Ôn nhanh':s.t==='mixed'?'Bài '+(s.k+1)+' · '+blocks[s.k].name:tracks[s.t][1])+'</span><span class="muted">'+(s.t==='review'?'Từ sai':s.t==='test'?'Tổng hợp 5 chặng công trường':esc(a.title))+'</span></div><p id="active-clock" class="notice"></p><h2 class="space">'+labels[st.type]+'</h2>'+html+'</article><footer class="exercise-dock '+(result?(result.ok?'dock-ok':'dock-wrong'):'')+'">'+feedback+'<div class="dock-actions">'+check+'</div></footer></section>';setClock();
 
 }
@@ -484,8 +509,17 @@ root.addEventListener('click',async e=>{
   root.querySelector('.flash-note').hidden=!flashOpen;break;
  }
  case 'flashPrev':case 'flashNext':flashIndex=Math.max(0,Math.min(allTerms(session.i).length-1,flashIndex+(act==='flashNext'?1:-1)));flashOpen=false;fxSound('tile');draw();root.querySelector('.flash-card')?.focus({preventScroll:true});break;
- case 'tile':{fxSound('tile');const n=Number(j);selected=selected.includes(n)?selected.filter(x=>x!==n):[...selected,n];draw();break;}
- case 'orderCheck':{const v=selected.map(n=>st.answer.split(' ')[n]).join(' ');grade(st,v,norm(v)===norm(st.answer));break;}
+ case 'tile':{
+   if(!player)fxSound('tile');const n=Number(j);
+   selected=selected.includes(n)?selected.filter(x=>x!==n):[...selected,n];
+   if(st.type==='dictation'){
+    const fromKeyboard=e.detail===0;
+    updateListenWordBank(st);
+    if(fromKeyboard)root.querySelector('.listen-tiles button[data-j="'+n+'"]')?.focus({preventScroll:true});
+   }else draw();
+   break;
+ }
+ case 'orderCheck':{const words=st.type==='dictation'?wordsOf(st):st.answer.split(' ');const v=selected.map(n=>words[n]).join(' ');grade(st,v,norm(v)===norm(st.answer));break;}
  case 'lhs':pairLeft=Number(j);result=null;draw();break;
  case 'rhs':{
  const n=Number(j);if(pairLeft===null){result={ok:false,text:'Chọn cụm tiếng Anh trước.'};draw();break;}
