@@ -146,3 +146,7 @@ h1,h2,h3{font-weight:950;letter-spacing:-.025em}.btn{min-height:49px;border:2px 
 .listen-tiles .word-chip,.word-chip-placeholder{min-height:45px;padding:6px 12px;font-size:1.09rem;font-weight:850;border-radius:13px;line-height:1.25}
 .word-chip-placeholder{display:inline-flex;align-items:center;color:transparent;background:#e6e8e8;border:2px solid transparent;border-bottom-width:4px;user-select:none}
 @media(max-width:420px){.listen-tiles .word-chip,.word-chip-placeholder{padding-inline:9px;font-size:1.03rem}.word-bank,.answer-lanes{gap:6px}}
+.vocab-options{counter-reset:vocab-option}
+.vocab-options>button{counter-increment:vocab-option;display:flex;align-items:center;gap:10px;font-size:1.05rem}
+.vocab-options>button::before{content:counter(vocab-option,upper-alpha);display:grid;place-items:center;flex:0 0 30px;height:30px;border-radius:9px;background:#f0f2f2;color:#3f4b44;font-weight:950;font-size:.82rem}
+.vocab-options>button.chosen::before{background:#d2ecfd;color:#075c8e}

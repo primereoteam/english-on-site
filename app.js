@@ -32,6 +32,81 @@ const baseVocabNotes=[
  ["Follow up with + người; follow up on + việc.","Action item là một đầu việc sau họp, thường có người phụ trách và hạn.","Issue là động từ phát hành; revision là bản sửa đổi.","Pending confirmation = đang chờ xác nhận; pending đi trực tiếp với danh từ."]
 ];
 const allTerms=i=>[...LESSONS[i].terms.map(([w,m],j)=>[w,m,(baseVocabNotes[i]||['For here = ăn hoặc uống tại chỗ; trái với takeaway.','Takeaway là danh từ hoặc tính từ, khác với cụm động từ take away.','Change trains dùng khi chuyển sang chuyến khác để đi tiếp.','Catch up with someone = gặp lại và trò chuyện.'])[j]]),...BANK[i].terms];
+const vocabDistractors={
+ 'on track':['ahead of schedule','running behind','under review'],
+ 'ahead of schedule':['on track','running behind','under review'],
+ 'ready for review':['ready for delivery','awaiting approval','under construction'],
+ 'hold up':['speed up','hand over','follow up'],
+ 'outstanding':['complete','approved','delivered'],
+ 'awaiting approval':['approved for issue','ready for delivery','returned for revision'],
+ 'under review':['under construction','ready for issue','already approved'],
+ 'issue an update':['request an update','hold the issue','approve delivery'],
+ 'running behind':['ahead of schedule','on track','ready for review'],
+ 'flag a delay':['confirm a delivery','approve an update','close an item'],
+ 'due date':['delivery date','start date','review period'],
+ 'delivery date':['due date','order date','booking reference'],
+ 'bring forward':['push back','put on hold','rule out'],
+ 'push back':['bring forward','confirm in writing','sign off'],
+ 'no later than':['no earlier than','around','well after'],
+ 'reschedule':['cancel','confirm','complete'],
+ 'allow time for':['run out of time for','set a deadline for','finish ahead of'],
+ 'booking':['deadline','quotation','reminder'],
+ 'meet the deadline':['miss the deadline','extend the deadline','set a deadline'],
+ 'turnaround time':['delivery date','start time','booking window'],
+ 'confirm':['estimate','question','postpone'],
+ 'soffit':['top of concrete','section cut','dimension line'],
+ 'set-down':['upstand','centreline','wall face'],
+ 'drawing revision':['drawing scale','drawing title','drawing number'],
+ 'top of concrete':['slab soffit','wall face','underside'],
+ 'reduced level':['nominal thickness','clear spacing','overall width'],
+ 'section cut':['grid bubble','dimension line','revision cloud'],
+ 'dimension line':['grid line','centreline','section marker'],
+ 'underside':['top face','edge','side face'],
+ 'point of reference':['point of delivery','line of sight','overall dimension'],
+ 'discrepancy':['agreement','revision','tolerance'],
+ 'bar mark':['bar size','bar spacing','bar quantity'],
+ 'spacing':['thickness','quantity','unit weight'],
+ 'superseded drawing':['current drawing','approved schedule','marked-up photo'],
+ 'variance':['quantity','tolerance','unit rate'],
+ 'quantity':['spacing','diameter','length'],
+ 'bar size':['bar mark','bar quantity','bar spacing'],
+ 'flag for review':['approve for issue','release to site','remove from scope'],
+ 'omit':['include','replace','highlight'],
+ 'reconcile':['split','duplicate','round up'],
+ 'follow up':['sign off','close out','hand over'],
+ 'action item':['meeting venue','attendance list','discussion topic'],
+ 'issue the revision':['request the revision','hold the revision','archive the revision'],
+ 'pending confirmation':['already confirmed','ready for delivery','closed out'],
+ 'sign off':['bring forward','flag for review','follow up'],
+ 'take ownership':['hand over responsibility','request sign-off','postpone review'],
+ 'send a recap':['book a call','send an invoice','mark an item complete'],
+ 'close out':['open a new item','put on hold','flag for review'],
+ 'next step':['previous decision','final result','original deadline'],
+ 'keep me posted':['leave it with me','send it to site','let me finish first'],
+ 'for here':['to take away','for delivery','to go'],
+ 'takeaway':['dine-in','table service','eat-in'],
+ 'change trains':['miss the train','catch the bus','stay on the train'],
+ 'catch up':['check out','hang up','head off'],
+ 'pay by card':['pay in cash','split the bill','ask for a refund'],
+ 'straight ahead':['around the corner','across the road','on your left'],
+ 'get off':['get on','wait for','walk past'],
+ 'are you free':['are you ready','are you nearby','are you sure'],
+ 'works for me':['that clashes with my plans','I need to check first','I can’t make it'],
+ 'receipt':['menu','booking confirmation','price list']
+};
+function vocabChoices(answer){
+ const key=normalizedTerm(answer);
+ const raw=[answer,...(vocabDistractors[key]||[]),'no longer needed','still on hold','already sent','ready tomorrow'];
+ const seen=new Set();
+ return raw.filter(x=>x&&!seen.has(normalizedTerm(x))&&seen.add(normalizedTerm(x))).slice(0,4);
+}
+function normalizedTerm(t){return String(t??'').trim().toLowerCase().replace(/[’‘]/g,"'");}
+function vocabOrder(st){
+ const order=[0,1,2,3];
+ let seed=[...String(st.answer)].reduce((h,c)=>Math.imul(h^c.charCodeAt(0),16777619)>>>0,2166136261)||1;
+ for(let i=3;i>0;i--){seed^=seed<<13;seed^=seed>>>17;seed^=seed<<5;const j=(seed>>>0)%(i+1);[order[i],order[j]]=[order[j],order[i]];}
+ return order;
+}
 const isScored=t=>['reading','vocab','order','match','fill','fix','listen','dictation'].includes(t);
 const DAILY_STAGE=LESSONS.length-1, WORK_STAGES=DAILY_STAGE;
 function steps(i,t) {return skillSteps(i,t).map((st,n)=>({...st,origin:i,kid:i+':'+t+':'+n}));}
@@ -294,7 +369,7 @@ function account(from='settings',mode='login'){
 }
 const restart=()=>{answered=false;result=null;selected=[];matched=[];pairLeft=null;optionPick=null;flashIndex=0;flashOpen=false;};
 function start(i,t){window.scrollTo(0,0);session={i,t,steps:t==='review'?due().map(x=>({type:'vocab',...x,review:true})):steps(i,t),good:0};idx=0;restart();beginClock();draw();}
-const labels={reading:'Đọc tình huống',learn:'Thẻ từ',grammar:'Ngữ pháp',vocab:'Gõ từ tiếng Anh',order:'Xếp câu',match:'Nối cặp',fill:'Điền từ',fix:'Sửa lỗi',work:'Áp dụng vào việc',listen:'Nghe chọn ý',dictation:'Nghe và xếp câu',role:'Nghe mẫu và luyện nói',warmup:'Khởi động · 3 phút',retake:'Nói lại · 4 phút'};
+const labels={reading:'Đọc tình huống',learn:'Thẻ từ',grammar:'Ngữ pháp',vocab:'Chọn từ tiếng Anh',order:'Xếp câu',match:'Nối cặp',fill:'Điền từ',fix:'Sửa lỗi',work:'Áp dụng vào việc',listen:'Nghe chọn ý',dictation:'Nghe và xếp câu',role:'Nghe mẫu và luyện nói',warmup:'Khởi động · 3 phút',retake:'Nói lại · 4 phút'};
 function wordsOf(st){
  return String(st.answer||'').trim().split(/\s+/).map(w=>w.replace(/^[“"([{]+|[,.!?;:”"\])}]+$/g,'')).filter(Boolean);
 }
@@ -323,6 +398,7 @@ function updateListenWordBank(st){
 function draw(){
  enter('lesson');
  const s=session, st=s.steps[idx], unit=st?.origin??s.i,a=LESSONS[unit];
+ if(st?.type==='vocab')st.options=vocabChoices(st.answer);
  if(!st){stopClock();fxSound('complete');if(s.t==='mixed'){saveMixed(true);}else if(s.t==='test'&&s.testKey){state.testResults[s.testKey]={good:s.good,count:s.steps.length};store();}else if(!['review','test','repair','quick'].includes(s.t)){state.done[s.i+'-'+s.t]=true;store();}root.innerHTML='<section class="panel session"><span class="tag">HOÀN TẤT</span><h1>Phiên học đã xong!</h1><p>'+(s.steps.some(x=>isScored(x.type))?'Đúng '+s.good+'/'+s.steps.filter(x=>isScored(x.type)).length+' bài có chấm. ':'Đã làm xong '+(s.t==='mixed'?s.steps.filter(x=>!extras.has(x.type)).length:practiceCount(s.i,s.t))+' bài thực hành. ')+''+(s.t==='review'?'Từ còn sai sẽ xuất hiện lại ngày mai.':'Mở bài kế tiếp khi bạn sẵn sàng.')+'</p><div class="actions">'+btn(['repair','quick'].includes(s.t)?'Về ôn tập':'Về lộ trình',['repair','quick'].includes(s.t)?'reviewHub':'home','','primary')+'</div></section>';return;}
  const input='<form id="answerForm"><label for="answer">Câu trả lời</label><input id="answer" type="text" autocomplete="off" spellcheck="false" '+(answered?'disabled':'required')+' value="'+esc(result?.value)+'"></form>';
  const audioButtons=voiceBubble('listen','Nghe câu này');
@@ -335,7 +411,7 @@ function draw(){
  }
 
  case 'grammar': html='<div class="tip">'+esc(a.rule)+'</div><p>Dành 5 phút tự đặt hai câu: một câu về việc đã xong và một câu về bước tiếp theo. Sau đó làm bài kiểm tra.</p>';break;
- case 'vocab': html='<p>Dịch cụm sau sang tiếng Anh.</p><div class="card big">'+esc(st.prompt)+'</div>'+input;break;
+ case 'vocab': html='<p>Chọn 1 trong 4 đáp án tiếng Anh phù hợp.</p><div class="card big">'+esc(st.prompt)+'</div><div class="stack space vocab-options" lang="en-AU" aria-label="Bốn đáp án">'+vocabOrder(st).map(j=>option(st.options[j],j)).join('')+'</div>';break;
  case 'fill': html='<p>Điền cụm từ còn thiếu.</p><div class="card big" lang="en-AU">'+esc(st.prompt)+'</div>'+input;break;
  case 'fix': html='<p>Viết lại cả câu cho tự nhiên và đúng ngữ pháp.</p><div class="card big" lang="en-AU">'+esc(st.prompt)+'</div>'+input;break;
  case 'order': {
@@ -355,7 +431,7 @@ function draw(){
  html='<p><strong>Tình huống '+(st.n+1)+'/3:</strong> '+esc(st.prompt)+'</p>'+voiceBubble('starter',st.starter)+'<div class="recordbox">'+btn('🎙 Nhấn để nói','record','','record-btn')+'<p role="status" id="recordStatus" class="notice">Thu tối đa 60 giây để tự nghe lại. Không gửi bản thu lên mạng.</p><audio id="recordPlayback" playsinline controls preload="metadata" hidden></audio><button type="button" class="btn record-replay" data-act="playRecording" hidden>▶ Nghe lại bản thu</button></div><details class="tip"><summary>Câu hỏi tiếp theo và câu mẫu</summary><p lang="en-AU">'+esc(st.follow)+'</p>'+btn('🔊 Nghe câu hỏi','speak','data-part="follow" data-speed="1"')+'<p class="space" lang="en-AU">'+esc(st.model)+'</p>'+btn('🔊 Nghe câu mẫu','speak','data-part="model" data-speed="1"')+'</details><div class="actions">'+btn('Sao chép để luyện với Wiu','copy')+'</div><p role="status" id="copyStatus"></p><label for="note">Điều muốn sửa khi nói lại</label><textarea id="note" data-note="'+k+'">'+esc(state.notes[k])+'</textarea>' ;break;}
  }
  const feedback=result?'<div role="status" class="feedback capy-feedback '+(result.ok?'':'wrong')+'"><img src="capy.svg" alt="" width="43" height="40"><div><b>'+(result.ok?'Capy: Tốt lắm!':'Capy: Chưa đúng, xem cách sửa nhé.')+'</b><p>'+esc(result.text)+'</p>'+(!result.ok&&result.your?'<p><strong>Bạn trả lời:</strong> '+esc(result.your)+'</p>':'')+(result.meaning?'<p><strong>Nghĩa:</strong> '+esc(result.meaning)+'</p>':'')+(result.why?'<p><strong>Vì sao:</strong> '+esc(result.why)+'</p>':'')+'</div></div>':'';
- const gate=isScored(st.type), choice=Boolean(st.options), form=['vocab','fill','fix'].includes(st.type);
+ const gate=isScored(st.type), choice=Boolean(st.options), form=['fill','fix'].includes(st.type);
  const next=btn(idx===s.steps.length-1?'Hoàn tất':'Tiếp tục','next',gate&&!answered?'disabled':'','primary');
  const check=answered||!gate||st.type==='match'?next:form
   ?'<button class="btn primary" form="answerForm" type="submit">Kiểm tra</button>'
