@@ -118,7 +118,7 @@ function totals(today=day(),since=state.startDate){
  const seconds=Number(state.study[today]||0);
  return {carry,seconds,remaining:Math.max(0,dailyGoal+carry-seconds)};
 }
-let audioCtx, lastInput=Date.now(), lastTick=Date.now(), clockRunning=false,timerSeconds=0;
+let lastInput=Date.now(), lastTick=Date.now(), clockRunning=false,timerSeconds=0;
 function beginClock(){lastTick=lastInput=Date.now();clockRunning=true;timerSeconds=0;setClock();}
 function updateClock(){
  const now=Date.now(), elapsed=Math.min(2.5,(now-lastTick)/1000);lastTick=now;
@@ -137,29 +137,35 @@ function setClock(){
 for(const ev of ['pointerdown','keydown','input']) document.addEventListener(ev,()=>{if(Date.now()-lastInput>=90000)lastTick=Date.now();lastInput=Date.now();},{passive:true});
 document.addEventListener('visibilitychange',()=>{lastTick=Date.now();if(!document.hidden){lastInput=Date.now();setClock();}});
 setInterval(updateClock,1000);
-const fx={
- correct:[523,659,784], wrong:[392,311], tile:[784], tap:[588],
- start:[392,523,659], complete:[523,659,784,1047], match:[659,880], next:[622,784],
-};
-let ambient=null,musicOn=false;
-try{musicOn=localStorage.getItem('eos-music-v1')==='on';}catch{}
-function music(){
- if(!musicOn||document.hidden||surface==='welcome'||surface==='auth'||player||rec?.state==='recording'||recordPending){ambient?.pause();return;}
- if(!ambient){ambient=new Audio('capy-lofi.mp3');ambient.loop=true;ambient.volume=.55;}
- if(ambient.paused)ambient.play().catch(()=>{});
+const fx=new Set(['correct','wrong','tile','tap','start','complete','match','next']);
+let ambient=null, fxPlayer=null, sampleElement=null, musicOn=false, musicPending=false, audioReady=false;
+const standalone=Boolean(navigator.standalone||window.matchMedia?.('(display-mode: standalone)').matches);
+try{const saved=localStorage.getItem('eos-music-v1');musicOn=saved===null?standalone:saved==='on';}catch{musicOn=standalone;}
+function audioMode(type='playback'){
+ try{if(navigator.audioSession&&navigator.audioSession.type!==type)navigator.audioSession.type=type;}catch{}
 }
-function fxSound(kind){
- if(!state.sound)return;
- try{
-  audioCtx??=new (window.AudioContext||window.webkitAudioContext)();audioCtx.resume().catch(()=>{});
-  const start=audioCtx.currentTime, notes=fx[kind]||fx.tap;
-  notes.forEach((hz,i)=>{
-   const o=audioCtx.createOscillator(),g=audioCtx.createGain(),t=start+.072*i;
-   o.frequency.value=hz;o.type='sine';g.gain.setValueAtTime(.0001,t);
-   g.gain.exponentialRampToValueAtTime(notes.length===1?.035:.085,t+.014);
-   g.gain.exponentialRampToValueAtTime(.0001,t+.125);o.connect(g);g.connect(audioCtx.destination);o.start(t);o.stop(t+.132);
-  });
- }catch{}
+function soundStatus(message){
+ const el=document.getElementById('sound-test-status');if(el)el.textContent=message;
+}
+function playFailure(error){
+ return error?.name==='NotAllowedError'?'iPhone chưa cho phát. Bấm nút phát lại.':'Không phát được. Kiểm tra kết nối rồi thử lại.';
+}
+function music(){
+ const take=document.querySelector('#recordPlayback');
+ if(!audioReady||!musicOn||document.hidden||surface==='welcome'||surface==='auth'||player||rec?.state==='recording'||recordPending||(take?.src&&!take.paused)){ambient?.pause();return;}
+ audioMode();
+ if(!ambient){ambient=new Audio('capy-lofi-v9.mp3');ambient.loop=true;ambient.preload='auto';ambient.volume=.62;}
+ if(!ambient.paused||musicPending)return;
+ musicPending=true;
+ ambient.play().then(()=>soundStatus('Đang phát nhạc nền.')).catch(error=>{if(error?.name!=='AbortError')soundStatus(playFailure(error));}).finally(()=>{musicPending=false;});
+}
+function fxSound(kind,force=false){
+ if((!state.sound&&!force)||recordPending||rec?.state==='recording'||document.hidden)return;
+ audioMode();
+ if(!fxPlayer){fxPlayer=new Audio();fxPlayer.preload='auto';}
+ const file='sfx-'+(fx.has(kind)?kind:'tap')+'.mp3';
+ fxPlayer.pause();fxPlayer.src=file;
+ fxPlayer.play().then(()=>{if(force)soundStatus('Đang phát thử hiệu ứng.');}).catch(error=>{if(force)soundStatus(playFailure(error));});
 }
 function chime(ok){fxSound(ok?'correct':'wrong');}
 function enter(view,focus=false){
@@ -248,7 +254,7 @@ function startPractice(mode){
 }
 function settings(){
  if(clockRunning)stopClock();session=null;enter('settings',true);
- root.innerHTML=nav('settings')+'<section class="panel app-pane"><span class="tag">HỒ SƠ</span><h1>Tài khoản và âm thanh</h1>'+btn('Quản lý tài khoản','account','','primary')+'<h2 class="space">Âm thanh</h2><label class="switch-row"><span><b>Nhạc nền</b><small>Nhạc nhẹ, tự dừng khi nghe mẫu hoặc thu âm.</small></span><input id="music-toggle" data-toggle="music" type="checkbox" '+(musicOn?'checked':'')+'></label><label class="switch-row"><span><b>Hiệu ứng âm thanh</b><small>Âm báo chọn, đúng, sai và hoàn tất bài.</small></span><input id="sfx-toggle" data-toggle="sfx" type="checkbox" '+(state.sound?'checked':'')+'></label></section>'+historyPanel();
+ root.innerHTML=nav('settings')+'<section class="panel app-pane"><span class="tag">HỒ SƠ</span><h1>Tài khoản và âm thanh</h1>'+btn('Quản lý tài khoản','account','','primary')+'<h2 class="space">Âm thanh</h2><label class="switch-row"><span><b>Nhạc nền</b><small>Nhạc nhẹ, tự dừng khi nghe mẫu hoặc thu âm.</small></span><input id="music-toggle" data-toggle="music" type="checkbox" '+(musicOn?'checked':'')+'></label><label class="switch-row"><span><b>Hiệu ứng âm thanh</b><small>Âm báo chọn, đúng, sai và hoàn tất bài.</small></span><input id="sfx-toggle" data-toggle="sfx" type="checkbox" '+(state.sound?'checked':'')+'></label><div class="sound-tests"><h2>Thử loa</h2><div class="actions">'+btn('Phát nhạc','musicTest')+btn('Thử hiệu ứng','fxTest')+btn('Thử giọng mẫu','sampleTest')+'</div><p class="notice space" role="status" id="sound-test-status"></p></div></section>'+historyPanel();
 }
 function historyPanel(){
  const rows=Object.entries(state.study).sort(([a],[b])=>b.localeCompare(a)).slice(0,14);
@@ -321,7 +327,7 @@ function draw(){
  case 'retake': html='<p>Nói lại câu trả lời không nhìn mẫu. Tự kiểm ba điểm: mình nói rõ vấn đề chưa, đã chốt ai làm gì chưa, có nhắc mốc giờ không?</p><label for="note">Hai lỗi cần nhớ</label><textarea id="note" data-note="'+s.i+'">'+esc(state.notes[s.i])+'</textarea>';break;
  case 'role': {
  const k=unit+'-speaking-'+st.n;
- html='<p><strong>Tình huống '+(st.n+1)+'/3:</strong> '+esc(st.prompt)+'</p>'+voiceBubble('starter',st.starter)+'<div class="recordbox">'+btn('🎙 Nhấn để nói','record','','record-btn')+'<p role="status" id="recordStatus" class="notice">Thu tối đa 60 giây để tự nghe lại. Không gửi bản thu lên mạng.</p><audio id="recordPlayback" controls hidden></audio></div><details class="tip"><summary>Câu hỏi tiếp theo và câu mẫu</summary><p lang="en-AU">'+esc(st.follow)+'</p>'+btn('🔊 Nghe câu hỏi','speak','data-part="follow" data-speed="1"')+'<p class="space" lang="en-AU">'+esc(st.model)+'</p>'+btn('🔊 Nghe câu mẫu','speak','data-part="model" data-speed="1"')+'</details><div class="actions">'+btn('Sao chép để luyện với Wiu','copy')+'</div><p role="status" id="copyStatus"></p><label for="note">Điều muốn sửa khi nói lại</label><textarea id="note" data-note="'+k+'">'+esc(state.notes[k])+'</textarea>' ;break;}
+ html='<p><strong>Tình huống '+(st.n+1)+'/3:</strong> '+esc(st.prompt)+'</p>'+voiceBubble('starter',st.starter)+'<div class="recordbox">'+btn('🎙 Nhấn để nói','record','','record-btn')+'<p role="status" id="recordStatus" class="notice">Thu tối đa 60 giây để tự nghe lại. Không gửi bản thu lên mạng.</p><audio id="recordPlayback" playsinline controls preload="metadata" hidden></audio><button type="button" class="btn record-replay" data-act="playRecording" hidden>▶ Nghe lại bản thu</button></div><details class="tip"><summary>Câu hỏi tiếp theo và câu mẫu</summary><p lang="en-AU">'+esc(st.follow)+'</p>'+btn('🔊 Nghe câu hỏi','speak','data-part="follow" data-speed="1"')+'<p class="space" lang="en-AU">'+esc(st.model)+'</p>'+btn('🔊 Nghe câu mẫu','speak','data-part="model" data-speed="1"')+'</details><div class="actions">'+btn('Sao chép để luyện với Wiu','copy')+'</div><p role="status" id="copyStatus"></p><label for="note">Điều muốn sửa khi nói lại</label><textarea id="note" data-note="'+k+'">'+esc(state.notes[k])+'</textarea>' ;break;}
  }
  const feedback=result?'<div role="status" class="feedback capy-feedback '+(result.ok?'':'wrong')+'"><img src="capy.svg" alt="" width="43" height="40"><div><b>'+(result.ok?'Capy: Tốt lắm!':'Capy: Chưa đúng, xem cách sửa nhé.')+'</b><p>'+esc(result.text)+'</p>'+(!result.ok&&result.your?'<p><strong>Bạn trả lời:</strong> '+esc(result.your)+'</p>':'')+(result.meaning?'<p><strong>Nghĩa:</strong> '+esc(result.meaning)+'</p>':'')+(result.why?'<p><strong>Vì sao:</strong> '+esc(result.why)+'</p>':'')+'</div></div>':'';
  const gate=isScored(st.type), choice=Boolean(st.options), form=['vocab','fill','fix','dictation'].includes(st.type);
@@ -353,56 +359,87 @@ function grade(st,value,isCorrect){
 function voiceBubble(part,label){
  return '<div class="voice-scene"><img src="capy.svg" alt="" width="108" height="98"><div class="voice-bubble">'+btn('▶ '+label,'speak','data-part="'+part+'" data-speed="1"','voice-main')+btn('Nghe chậm','speak','data-part="'+part+'" data-speed="0.78"','voice-slow')+'</div></div><p class="notice voice-label" id="voiceHint" role="status">Âm mẫu AI · Anh Úc</p>';
 }
-let player=null, rec=null, stream=null, capTimer=null, clipUrl=null, mediaSeq=0,recordPending=false;
-function stopVoice(){if(player){player.pause();player=null;}window.speechSynthesis?.cancel();}
+let player=null, rec=null, stream=null, capTimer=null, clipUrl=null, mediaSeq=0, playSeq=0, recordPending=false;
+function stopVoice(){
+ ++playSeq;
+ if(player){player.onended=player.onerror=player.onplaying=null;player.pause();player=null;}
+}
 function closeRecording(){
  ++mediaSeq;recordPending=false;clearTimeout(capTimer);capTimer=null;
  if(rec?.state==='recording'){rec.onstop=null;rec.stop();}
  rec=null;stream?.getTracks().forEach(t=>t.stop());stream=null;
+ const out=document.querySelector('#recordPlayback');
+ if(out?.src){out.onpause=out.onended=null;out.pause();out.removeAttribute('src');}
  if(clipUrl){URL.revokeObjectURL(clipUrl);clipUrl=null;}
+ audioMode();
 }
 function endMedia(){stopVoice();closeRecording();}
 function speak(t,rate){
  if(!t)return;
- const el=document.querySelector('#voiceHint'), say=s=>{if(el)el.textContent=s;};
+ const el=document.querySelector('#voiceHint')||document.querySelector('#sound-test-status');
+ const say=s=>{if(el)el.textContent=s;};
  const file=typeof AU_AUDIO!=='undefined'?AU_AUDIO[t]:null;
  if(!file){say('Chưa có clip cho câu này.');return;}
- if(rec?.state==='recording'){say('Dừng thu âm trước khi nghe câu mẫu.');return;}
- document.querySelector('#recordPlayback')?.pause();stopVoice();
- const current=player=new Audio(file);music();current.playbackRate=Number(rate)||1;
- say('Đang phát · Anh Úc'+(current.playbackRate<1?' · tốc độ chậm':''));
- const fail=()=>{if(player===current){player=null;music();say('Không phát được audio. Kiểm tra mạng rồi thử lại.');}};
- current.onended=()=>{if(player===current){player=null;music();say('Âm mẫu AI · Anh Úc');}};
- current.onerror=fail;current.play().catch(fail);
+ if(rec?.state==='recording'||recordPending){say('Dừng thu âm trước khi nghe câu mẫu.');return;}
+ const take=document.querySelector('#recordPlayback');
+ take?.pause();stopVoice();fxPlayer?.pause();audioMode();
+ if(!sampleElement){sampleElement=new Audio();sampleElement.preload='auto';sampleElement.playsInline=true;}
+ const current=player=sampleElement, seq=playSeq;music();
+ current.src=file;current.playbackRate=Number(rate)||1;
+ say('Đang chuẩn bị giọng mẫu…');
+ const fail=error=>{if(player===current&&seq===playSeq){player=null;say(playFailure(error));music();}};
+ current.onended=()=>{if(seq===playSeq){player=null;say('Âm mẫu AI · Anh Úc');music();}};
+ current.onerror=fail;
+ current.onplaying=()=>{if(seq===playSeq)say('Đang phát · Anh Úc'+(current.playbackRate<1?' · tốc độ chậm':''));};
+ current.play().then(()=>{if(seq===playSeq&&player===current&&!current.paused)current.onplaying?.();}).catch(fail);
+}
+function replayRecording(){
+ const out=document.querySelector('#recordPlayback'),msg=document.querySelector('#recordStatus');
+ if(!out?.src||!msg)return;
+ if(!out.paused){out.pause();msg.textContent='Đã tạm dừng bản thu.';return;}
+ stopVoice();fxPlayer?.pause();ambient?.pause();audioMode();
+ if(out.ended)out.currentTime=0;
+ out.play().then(()=>msg.textContent='Đang phát bản thu của bạn.').catch(error=>{msg.textContent=playFailure(error);});
 }
 async function toggleRecord(button){
- const msg=document.querySelector('#recordStatus'), out=document.querySelector('#recordPlayback');
+ const msg=document.querySelector('#recordStatus'), out=document.querySelector('#recordPlayback'), replay=document.querySelector('.record-replay');
  if(!msg||!out)return;
  if(rec?.state==='recording'){clearTimeout(capTimer);rec.stop();return;}
  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){
   msg.textContent='Máy không thu âm được ở chế độ này. Bạn vẫn có thể nghe câu mẫu và nói lại.';return;
  }
- stopVoice();closeRecording();recordPending=true;music();const seq=mediaSeq;out.hidden=true;out.removeAttribute('src');button.disabled=true;
- msg.textContent='Đang xin quyền mic…';
+ stopVoice();closeRecording();fxPlayer?.pause();recordPending=true;music();audioMode('play-and-record');
+ const seq=mediaSeq;out.hidden=true;if(replay)replay.hidden=true;button.disabled=true;msg.textContent='Đang xin quyền mic…';
  try{
   const input=await navigator.mediaDevices.getUserMedia({audio:true});
   if(seq!==mediaSeq||!button.isConnected){input.getTracks().forEach(t=>t.stop());return;}
-  stream=input;const r=rec=new MediaRecorder(stream), chunks=[];
+  stream=input;
+  const supported=['audio/mp4','audio/webm;codecs=opus','audio/webm'].find(m=>MediaRecorder.isTypeSupported?.(m));
+  const r=rec=supported?new MediaRecorder(stream,{mimeType:supported}):new MediaRecorder(stream),chunks=[];
   r.ondataavailable=e=>{if(e.data.size)chunks.push(e.data);};
   r.onerror=()=>{closeRecording();music();msg.textContent='Không thu được. Bạn có thể thử lại.';button.textContent='🎙 Nhấn để nói';button.disabled=false;};
   r.onstop=()=>{
-   stream?.getTracks().forEach(t=>t.stop());stream=null;rec=null;clearTimeout(capTimer);music();
+   stream?.getTracks().forEach(t=>t.stop());stream=null;rec=null;clearTimeout(capTimer);audioMode();music();
    if(seq!==mediaSeq||!out.isConnected)return;
    button.textContent='🎙 Thu lại';
    if(!chunks.length){msg.textContent='Chưa thu được âm thanh. Bạn thử lại nhé.';return;}
-   clipUrl=URL.createObjectURL(new Blob(chunks,{type:r.mimeType||chunks[0].type}));out.onplay=()=>ambient?.pause();out.onpause=out.onended=music;out.src=clipUrl;out.hidden=false;msg.textContent='Nghe lại bản thu của bạn rồi so với câu mẫu.';
+   clipUrl=URL.createObjectURL(new Blob(chunks,{type:chunks[0].type||r.mimeType}));
+   out.onplay=()=>{stopVoice();ambient?.pause();};
+   out.onpause=out.onended=music;
+   out.onerror=()=>{msg.textContent='Bản thu này không phát được. Bấm Thu lại để thử một đoạn mới.';};
+   out.src=clipUrl;out.hidden=false;if(replay)replay.hidden=false;
+   msg.textContent='Đã thu xong. Bấm Nghe lại bản thu.';
   };
   r.start();recordPending=false;button.textContent='■ Dừng thu âm';msg.textContent='Đang thu… Bấm dừng khi đã nói xong.';
   capTimer=setTimeout(()=>{if(r.state==='recording')r.stop();},60000);
- }catch{if(seq===mediaSeq){closeRecording();music();msg.textContent='Không mở được mic. Kiểm tra quyền mic hoặc nói lại không cần thu.';}}
- finally{button.disabled=false;}
+ }catch{
+  if(seq===mediaSeq){closeRecording();music();msg.textContent='Không mở được mic. Kiểm tra quyền mic hoặc nói lại không cần thu.';}
+ }finally{button.disabled=false;}
 }
-document.addEventListener('visibilitychange',()=>{if(document.hidden){stopVoice();if(rec?.state==='recording')rec.stop();}music();});
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden){stopVoice();fxPlayer?.pause();document.querySelector('#recordPlayback')?.pause();if(rec?.state==='recording')rec.stop();}
+ music();
+});
 function remind(){
  if(clockRunning)stopClock();session=null;enter('reminder',true);const next=day(1);root.innerHTML=nav('reminder')+'<section class="panel app-pane"><h1>Nhắc học</h1><p>Chọn giờ Việt Nam cho 5 ngày. Tải tệp lịch và nhập vào Google Calendar hoặc Lịch trên điện thoại. Web không tự gửi thông báo khi đã đóng.</p><form id="reminderForm"><label for="startDate">Ngày bắt đầu</label><input type="date" id="startDate" value="'+esc(state.reminder.date||next)+'" required>'+Object.entries(reminderSlots).map(([t,[icon,nam,min,desc]])=>'<label for="'+t+'">'+icon+' '+nam+' · '+min+' · '+desc+'</label><input type="time" id="'+t+'" value="'+esc(state.reminder[t])+'" required>').join('')+'<div class="actions"><button class="btn primary">Tải lịch nhắc (.ics)</button></div></form><p id="reminderStatus" role="status" class="space"></p></section>';
 }
@@ -418,6 +455,7 @@ function calendar(d,time){
 root.addEventListener('click',async e=>{
  const b=e.target.closest('button[data-act]'); if(!b||b.disabled)return;
  const {act,j,i,track,speed,part,mini}=b.dataset;
+ audioReady=true;if(!recordPending&&rec?.state!=='recording'&&act!=='record')audioMode();
  const st=session?.steps[idx], a=session&&LESSONS[st?.origin??session.i];
  switch(act){
  case 'home': case 'guest': fxSound('tap');home(true);break;
@@ -463,6 +501,14 @@ root.addEventListener('click',async e=>{
  case 'choiceCheck':if(optionPick!==null){st.pick=optionPick;grade(st,'',optionPick===0);}break;
  case 'speak':if(st)speak(part&&part!=='listen'?st[part]:st.audio||st.answer,speed);break;
  case 'record':await toggleRecord(b);break;
+ case 'playRecording':replayRecording();break;
+ case 'musicTest':{
+  musicOn=true;try{localStorage.setItem('eos-music-v1','on');}catch{}
+  const v=document.getElementById('music-toggle');if(v)v.checked=true;
+  stopVoice();soundStatus('Đang chuẩn bị nhạc nền…');music();if(ambient&&!ambient.paused&&!musicPending)soundStatus('Đang phát nhạc nền.');break;
+ }
+ case 'fxTest':fxSound('correct',true);break;
+ case 'sampleTest':speak('Could I get a small flat white to take away, please?',1);break;
  case 'copy':{
  const p='Luyện nói tiếng Anh công trường, ngày '+(session.i+1)+' – '+a.title+'. Nhập vai người bên site Úc, hỏi từng câu và chờ tôi trả lời bằng tiếng Anh. Tình huống: '+st.prompt+' Mở đầu: '+st.starter+' Sau 3 lượt, sửa 2 lỗi lớn bằng tiếng Việt, cho câu mẫu bằng tiếng Anh Úc, rồi yêu cầu tôi nói lại.';
  try{await navigator.clipboard.writeText(p);document.querySelector('#copyStatus').textContent='Đã sao chép. Quay lại cuộc trò chuyện với Wiu và dán vào.';}catch{const n=document.createElement('textarea');n.value=p;const el=document.querySelector('#copyStatus');el.replaceChildren(n);n.select();}
@@ -471,8 +517,8 @@ root.addEventListener('click',async e=>{
 });
 root.addEventListener('change',e=>{
  const mode=e.target.dataset.toggle;
- if(mode==='music'){musicOn=e.target.checked;try{localStorage.setItem('eos-music-v1',musicOn?'on':'off');}catch{}music();}
- if(mode==='sfx'){state.sound=e.target.checked;store();if(state.sound)fxSound('tap');}
+ if(mode==='music'){audioReady=true;musicOn=e.target.checked;try{localStorage.setItem('eos-music-v1',musicOn?'on':'off');}catch{}music();}
+ if(mode==='sfx'){audioReady=true;state.sound=e.target.checked;store();if(state.sound)fxSound('tap');else fxPlayer?.pause();}
 });
 root.addEventListener('input',e=>{if(e.target.dataset.note!==undefined){state.notes[e.target.dataset.note]=e.target.value;store();}});
 root.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='answerForm'){const st=session.steps[idx];const v=document.querySelector('#answer').value;grade(st,v,[st.answer,...(st.also||[])].some(x=>norm(x)===norm(v)));}else if(e.target.id==='testConfig'){const f=new FormData(e.target);state.cadence=f.get('cadence')==='7'?7:3;state.testTime=String(f.get('time'));state.testStart=String(f.get('date'));store();tests();}else if(e.target.id==='reminderForm'){

@@ -135,3 +135,6 @@ h1,h2,h3{font-weight:950;letter-spacing:-.025em}.btn{min-height:49px;border:2px 
 .review-cards{display:grid;gap:12px;margin:13px 0}
 .review-cards article{border:2px solid var(--grey);border-bottom-width:4px;border-radius:17px;padding:13px}
 .review-cards article h2{font-size:1.26rem}
+.record-replay{margin-top:8px}.record-replay[hidden]{display:none}
+.sound-tests{padding-top:12px;border-top:1px solid var(--line)}
+.sound-tests .actions{margin-top:7px}
