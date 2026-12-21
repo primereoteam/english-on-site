@@ -1,10 +1,10 @@
 'use strict';
 const root=document.querySelector('#app');
-const defaultState={done:{}, queue:{}, notes:{}, reminder:{am:'07:00',pm:'14:00',eve:'20:30'}};
+const defaultState={done:{}, queue:{}, notes:{}, study:{}, testResults:{}, cadence:3, testTime:'20:30', sound:true, reminder:{am:'07:00',pm:'14:00',eve:'20:30'}};
 const key='english-on-site-v1';
 let state=structuredClone(defaultState);
 try {const saved=JSON.parse(localStorage.getItem(key)||'null'); if(saved) state={...state,...saved};} catch {}
-const store=()=>{try{localStorage.setItem(key,JSON.stringify(state));}catch{}};
+const store=()=>{try{localStorage.setItem(key,JSON.stringify(state));}catch{}; window.EOSAccount?.changed(state);};
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const dateKey=d=>[d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
 function day(delta=0){const d=new Date();d.setDate(d.getDate()+delta);return dateKey(d);}
@@ -13,31 +13,132 @@ const norm=s=>s.toLowerCase().replace(/[’‘]/g,"'").replace(/\bi've\b/g,'i ha
 const mix=(arr,n)=>{if(!arr.length)return [];const k=n%arr.length;return [...arr.slice(k),...arr.slice(0,k)];};
 let session=null, idx=0, answered=false, result=null, selected=[], matched=[], pairLeft=null;
 const btn=(label,action,extra='',klass='')=>'<button type="button" class="btn '+klass+'" data-act="'+action+'" '+extra+'>'+esc(label)+'</button>';
-const tracks={am:['☀️','Sáng','30 phút','Học từ, mẫu câu và ngữ pháp'], pm:['🎧','Chiều','30 phút','Ôn từ sai, trò chơi và nghe chép'],eve:['🎙️','Tối','15 phút','Chỉ luyện nói']};
+const reminderSlots={am:['☀️','Sáng','30 phút','Học từ, mẫu câu và ngữ pháp'], pm:['🎧','Chiều','30 phút','Ôn từ sai, trò chơi và nghe chép'],eve:['🎙️','Tối','15 phút','Chỉ luyện nói']};
+const tracks = {
+ vocabulary:['🧩','Vocabulary','Thẻ từ, gõ từ và nối cặp'],
+ listening:['🎧','Listening','Nghe ý chính và chép lại'],
+ reading:['📖','Reading','Đọc thông báo và tìm thông tin'],
+ writing:['✍️','Writing','Viết câu dùng được trong công việc'],
+ grammar:['💡','Grammar','Sửa lỗi và xếp câu'],
+ speaking:['🎙️','Speaking','Nhập vai và nói lại']
+};
+const reading = [
+ ["The bottom steel has been checked. The top steel is still under review. Please send the combined schedule by 3 pm once both checks are complete.","Which part still needs checking?",["The top steel","The bottom steel","Both parts"]],
+ ["We need the revised schedule by Thursday. The steel delivery is booked for Monday. Can we move the review to Wednesday?","When is the steel due to arrive?",["Monday","Wednesday","Thursday"]],
+ ["Please use Revision C of the section. The level circled in blue refers to the underside of the slab, not the top surface.","What does the circled level refer to?",["The slab soffit","The top of concrete","The drawing revision"]],
+ ["The structural plan shows 12 bars, but the schedule lists 11. Please hold that line until we confirm which drawing revision is current.","What should you do before changing the schedule?",["Confirm the current revision","Change the count to 12 immediately","Ignore the difference"]],
+ ["I’ll revise the schedule after you confirm the detail. If there’s no confirmation by 2 pm, I’ll follow up with the site team.","What happens if there’s no confirmation by 2 pm?",["The sender follows up","The schedule is issued anyway","The site team revises the schedule"]]
+];
 function steps(i,t) {
- const a=LESSONS[i], mixed=mix(a.terms,i+1);
- const questions=mixed.map(([answer,prompt])=>({type:'vocab',answer,prompt}));
- if(t==='am') return [{type:'learn'},{type:'grammar'},...questions,{type:'order',answer:a.order},{type:'work',mode:'am'}];
- if(t==='pm') return [...due().map(x=>({type:'vocab',prompt:x.prompt,answer:x.answer,review:true})),{type:'match'},...questions,{type:'fill',prompt:a.fill[0],answer:a.fill[1]}, {type:'fix',prompt:a.fix[0],answer:a.fix[1],also:a.fix.slice(2)}, {type:'listen',audio:a.audio[0],options:a.gist},...a.audio.map(answer=>({type:'dictation',answer})),{type:'work',mode:'pm'}];
+ const a=LESSONS[i], qs=mix(a.terms,i+1).map(([answer,prompt])=>({type:'vocab',answer,prompt}));
+ if(t==='vocabulary') return [{type:'learn'},{type:'match'},...qs];
+ if(t==='listening') return [{type:'listen',audio:a.audio[0],options:a.gist},...a.audio.map(answer=>({type:'dictation',answer}))];
+ if(t==='reading') {const [passage,prompt,options]=reading[i];return [{type:'reading',passage,prompt,options}];}
+ if(t==='writing') return [{type:'work'}, {type:'fill',prompt:a.fill[0],answer:a.fill[1]}];
+ if(t==='grammar') return [{type:'grammar'},{type:'order',answer:a.order},{type:'fix',prompt:a.fix[0],answer:a.fix[1],also:a.fix.slice(2)}];
  return [{type:'warmup'},{type:'role'},{type:'retake'}];
 }
-function stats(){
- const learnt=Object.keys(state.done).filter(k=>state.done[k]).length;
- return '<span class="pill">'+learnt+'/15 phiên xong</span> <span class="pill">'+due().length+' từ đến hạn</span>';
+const dateAt=(d,n=0)=>dateKey(new Date(Number(d.slice(0,4)),Number(d.slice(5,7))-1,Number(d.slice(8,10))+n));
+const displayDate=d=>d.slice(8,10)+'/'+d.slice(5,7)+'/'+d.slice(0,4);
+const dailyGoal=75*60;
+function totals(today=day(),since=state.startDate){
+ let carry=0;const first=since&&since<=today?since:today;
+ const step=Math.round((Date.parse(today)-Date.parse(first))/864e5);
+ for(let j=0;j<step;j++)carry=Math.max(0,carry+dailyGoal-Number(state.study[dateAt(first,j)]||0));
+ const seconds=Number(state.study[today]||0);
+ return {carry,seconds,remaining:Math.max(0,dailyGoal+carry-seconds)};
+}
+let audioCtx, lastInput=Date.now(), lastTick=Date.now(), clockRunning=false,timerSeconds=0;
+function beginClock(){lastTick=lastInput=Date.now();clockRunning=true;timerSeconds=0;setClock();}
+function updateClock(){
+ const now=Date.now(), elapsed=Math.min(2.5,(now-lastTick)/1000);lastTick=now;
+ if(clockRunning&&!document.hidden&&now-lastInput<90000&&elapsed>0){
+   if(!state.startDate)state.startDate=day();
+   timerSeconds+=elapsed;
+   if(timerSeconds>=1){const whole=Math.floor(timerSeconds);timerSeconds-=whole;state.study[day()]=(state.study[day()]||0)+whole;store();}
+ }
+ setClock();
+}
+function stopClock(){updateClock();clockRunning=false;}
+function setClock(){
+ const el=document.getElementById('active-clock');
+ if(el){const {seconds,remaining}=totals();el.textContent=Math.floor(seconds/60)+' phút hôm nay · còn '+Math.ceil(remaining/60)+' phút'+(Date.now()-lastInput>=90000?' · đang tạm dừng':'');}
+}
+for(const ev of ['pointerdown','keydown','input']) document.addEventListener(ev,()=>{if(Date.now()-lastInput>=90000)lastTick=Date.now();lastInput=Date.now();},{passive:true});
+document.addEventListener('visibilitychange',()=>{lastTick=Date.now();if(!document.hidden){lastInput=Date.now();setClock();}});
+setInterval(updateClock,1000);
+function chime(ok){
+ if(!state.sound)return;
+ try{audioCtx??=new (window.AudioContext||window.webkitAudioContext)();audioCtx.resume().catch(()=>{});const start=audioCtx.currentTime;[...(ok?[523,659,784]:[330,247])].forEach((hz,i)=>{const o=audioCtx.createOscillator(),g=audioCtx.createGain(),t=start+.08*i;o.frequency.value=hz;o.type='sine';g.gain.setValueAtTime(.0001,t);g.gain.exponentialRampToValueAtTime(.10,t+.018);g.gain.exponentialRampToValueAtTime(.0001,t+.12);o.connect(g);g.connect(audioCtx.destination);o.start(t);o.stop(t+.13);});}catch{}
+}
+function nav(){
+ return '<nav class="actions eosnav" aria-label="Chức năng">'+btn('🗺 Lộ trình','home')+btn('📝 Test','tests')+btn('🔁 Ôn từ','review',due().length?'':'disabled')+btn('🔔 Nhắc học','reminder')+btn(state.sound?'🔊 Bật âm':'🔇 Tắt âm','sound','','sound-btn')+btn('👤 Tài khoản','account')+'</nav>';
+}
+function clockCard(){
+ const {carry,seconds,remaining}=totals(), goal=dailyGoal+carry;
+ return '<section class="panel clock"><h2>Mục tiêu hôm nay</h2><strong class="metric">'+Math.floor(seconds/60)+' <small>/ '+Math.ceil(goal/60)+' phút</small></strong><progress aria-label="Mục tiêu thời gian hôm nay" max="'+goal+'" value="'+Math.min(goal,seconds)+'"></progress><p class="notice">'+(carry?'75 phút + '+Math.ceil(carry/60)+' phút học bù. ':'75 phút mỗi ngày. ')+(remaining?'Còn '+Math.ceil(remaining/60)+' phút.':'Đã đủ mục tiêu hôm nay.')+' Học dư không trừ vào ngày mai.</p></section>';
 }
 function home(){
+ if(clockRunning)stopClock();
  session=null;
- root.innerHTML='<section class="hero"><span class="tag">ENGLISH • CONSTRUCTION</span><h1>Tiếng Anh công trường</h1><p>Luyện từ cuộc gọi ngắn đến báo QA với team Úc. Mỗi ngày một chủ đề, chia thành ba phiên: 30 + 30 + 15 phút.</p></section><div class="grid"><section class="panel"><h2>Lộ trình 5 ngày</h2><p class="muted">Sáng học mẫu. Chiều ôn và nghe chép. Tối chỉ luyện nói.</p>'+stats()+'</section><section class="panel review"><h2>Ôn từ sai</h2><p>'+ (due().length? 'Có '+due().length+' từ đến hạn ôn hôm nay.': 'Từ sai hôm nay sẽ quay lại vào ngày mai.')+'</p><div class="actions">'+btn('Ôn ngay','review',due().length?'':'disabled','primary')+btn('Nhắc học','reminder')+'</div></section></div><div class="stack space">'+LESSONS.map((a,i)=>{
+ const nAll=LESSONS.reduce((n,_,i)=>n+Object.keys(tracks).filter(t=>state.done[i+'-'+t]).length,0);
+ root.innerHTML=nav()+'<section class="hero hascapy"><div><span class="tag">ENGLISH • CONSTRUCTION</span><h1>Tiếng Anh công trường</h1><p>5 chặng tình huống ngành xây dựng. Chọn kỹ năng bạn muốn luyện, theo thứ tự phù hợp với mình.</p></div><figure class="capyhero"><img src="capy.svg" alt="" width="160" height="145"><figcaption>Capy công trường</figcaption></figure></section><div class="grid">'+clockCard()+'<section class="panel"><h2>Tiến độ của bạn</h2><p><strong>'+nAll+' / 30</strong> ô kỹ năng hoàn thành</p><p class="notice">'+due().length+' từ đến hạn ôn. Những từ trả lời sai quay lại vào ngày hôm sau.</p><p class="notice">Đồng hồ chỉ chạy trong bài học, dừng khi ẩn tab hoặc không tương tác 90 giây.</p></section></div><section class="space"><h2>Bản đồ học tập</h2><ol class="roadmap">'+LESSONS.map((a,i)=>{
  const n=Object.keys(tracks).filter(t=>state.done[i+'-'+t]).length;
- return '<article class="panel lesson"><div class="badge '+(n===3?'done':'')+'">'+(n===3?'✓':i+1)+'</div><div><div class="row"><h3>Ngày '+(i+1)+' · '+esc(a.title)+'</h3><span class="muted">'+n+'/3 phiên</span></div><p>'+esc(a.goal)+'</p><div class="actions">'+Object.entries(tracks).map(([t,[icon,nam,min]])=>btn((state.done[i+'-'+t]?'✓ ':icon+' ')+nam+' · '+min,'start','data-i="'+i+'" data-track="'+t+'"',t==='am'?'primary':'')).join('')+'</div></div></article>';
- }).join('')+'</div><p class="notice space">Tiến độ, từ sai và sổ sửa lỗi được lưu trong trình duyệt này, không tự đồng bộ sang thiết bị khác.</p>';
+ return '<li><span class="badge '+(n===6?'done':'')+'">'+(n===6?'✓':i+1)+'</span><article class="panel"><div class="row"><h3>Chặng '+(i+1)+' · '+esc(a.title)+'</h3><span class="pill">'+n+'/6</span></div><p class="muted">'+esc(a.goal)+'</p><div class="skillgrid">'+Object.entries(tracks).map(([t,[icon,nam,desc]])=>btn((state.done[i+'-'+t]?'✓ ':icon+' ')+nam,'start','data-i="'+i+'" data-track="'+t+'" title="'+esc(desc)+'"',state.done[i+'-'+t]?'ok':'')).join('')+'</div></article></li>';
+ }).join('')+'</ol></section>'+historyPanel()+'<p class="notice space">Không đăng nhập thì tiến độ chỉ lưu trên trình duyệt này.</p>';
+}
+function historyPanel(){
+ const rows=Object.entries(state.study).sort(([a],[b])=>b.localeCompare(a)).slice(0,14);
+ const old=Object.keys(state.done).filter(k=>/(am|pm|eve)$/.test(k)&&state.done[k]).length;
+ return '<details class="panel space"><summary><strong>Lịch sử học</strong></summary>'+(rows.length?'<ul>'+rows.map(([d,n])=>'<li>'+displayDate(d)+' · '+Math.floor(n/60)+' phút '+n%60+' giây</li>').join('')+'</ul>':'<p class="space">Chưa có thời gian được ghi.</p>')+(old?'<p class="notice">Bản trước: '+old+' phiên đã hoàn thành. Không chuyển tự động sang ô kỹ năng mới.</p>':'')+'</details>';
+}
+const quizSets=[
+ ["We’ve checked the bottom steel. The top steel is queued for review. We still expect to issue it by Thursday.","What is the status of the top steel?",["It is waiting for review","It has already been issued","It has already passed review"]],
+ ["Can you send the revised sheet no later than Thursday? The truck will be on site on Monday.","What is the deadline for the sheet?",["Thursday","Monday","The previous Wednesday"]],
+ ["Check the level at the underside of the beam against the current structural section.","Which face should you check?",["The bottom face","The top face","The vertical face"]],
+ ["The mark-up shows 14 bars, but the schedule has 13. Check the latest revision before changing any quantities.","What should happen first?",["Check the latest revision","Order one more bar","Change 13 to 14 immediately"]],
+ ["If we don’t have confirmation by noon, I’ll follow up. Once the detail is confirmed, I’ll issue the update.","Who will follow up if necessary?",["The sender","The person confirming the detail","The truck driver"]]
+];
+function testPlan(){
+ const start=state.testStart||state.startDate||day();
+ const interval=Number(state.cadence)===7?7:3;
+ const now=new Date();
+ const elapsed=Math.max(0,Math.floor((Date.parse(day())-Date.parse(start))/864e5));
+ const last=Math.floor(elapsed/interval);
+ const runs=[];
+ for(let n=Math.max(1,last-12);n<=Math.max(1,last+1);n++){
+  const date=dateAt(start,n*interval), key=date+'@'+state.testTime;
+  const due=now>=new Date(date+'T'+state.testTime);
+  runs.push({date,key,due,result:state.testResults[key]});
+ }
+ return {start,interval,runs};
+}
+function tests(){
+ session=null;if(clockRunning)stopClock();
+ const plan=testPlan(), upcoming=plan.runs.find(x=>!x.due), missed=plan.runs.filter(x=>x.due&&!x.result).slice(-3).reverse(), recent=Object.entries(state.testResults).sort(([a],[b])=>b.localeCompare(a)).slice(0,7);
+ root.innerHTML=nav()+'<section class="panel space"><h1>Lịch kiểm tra</h1><p>Bài kiểm tra tổng hợp từ vựng, ngữ pháp, đọc và nghe qua 5 tình huống. Lịch theo giờ địa phương trên thiết bị.</p><form id="testConfig" class="testform"><label>Ngày bắt đầu<input name="date" type="date" value="'+esc(plan.start)+'" required></label><label>Chu kỳ<select name="cadence"><option value="3" '+(plan.interval===3?'selected':'')+'>Mỗi 3 ngày</option><option value="7" '+(plan.interval===7?'selected':'')+'>Hằng tuần</option></select></label><label>Giờ kiểm tra<input name="time" type="time" value="'+esc(state.testTime)+'" required></label><button class="btn primary">Lưu lịch</button></form></section><section class="panel space"><h2>Mốc tiếp theo</h2><p>'+ (upcoming?displayDate(upcoming.date)+' lúc '+esc(state.testTime):'Chưa có lịch.')+'</p><div class="actions">'+btn('Làm bài thử','practice')+'</div>'+(missed.length?'<h3 class="space">Đến hạn hoặc chưa làm</h3>'+missed.map(x=>'<div class="row space"><span>'+displayDate(x.date)+' · '+esc(state.testTime)+'</span>'+btn('Làm bài','scheduled','data-track="'+esc(x.key)+'"','primary')+'</div>').join(''):'')+'</section><section class="panel space"><h2>Kết quả</h2>'+(recent.length?recent.map(([k,r])=>'<p>'+displayDate(k.slice(0,10))+' · '+esc(k.slice(11,16))+(k.includes('#practice')?' · Bài thử':'')+' · '+r.good+'/'+r.count+'</p>').join(''):'<p>Chưa có bài kiểm tra hoàn thành.</p>')+'</section>';
+}
+function startTest(key){
+ session={i:0,t:'test',testKey:key||day()+'@'+new Date().toTimeString().slice(0,5)+'#practice',steps:[
+  {type:'reading',passage:quizSets[0][0],prompt:quizSets[0][1],options:quizSets[0][2]},
+  {type:'reading',passage:'Please send the updated schedule ___ Thursday at the latest.',prompt:'Choose the correct word.',options:['by','on','until']},
+  {type:'reading',passage:quizSets[2][0],prompt:quizSets[2][1],options:quizSets[2][2]},
+  {type:'listen',audio:'The plan shows fourteen bars, but the schedule only lists thirteen.',options:['Plan: 14 thanh; SCH: 13.','Plan: 13 thanh; SCH: 14.','Cả hai đều ghi 14 thanh.']},
+  {type:'reading',passage:quizSets[4][0],prompt:quizSets[4][1],options:quizSets[4][2]}
+ ],good:0};idx=0;restart();beginClock();draw();
+}
+function account(){
+ if(clockRunning)stopClock();session=null;
+ root.innerHTML=nav()+'<section class="panel space" id="account-box"><h1>Tài khoản học</h1><p>Đang kiểm tra cấu hình tài khoản…</p></section>';
+ if(window.EOSAccount)window.EOSAccount.draw(document.querySelector('#account-box'));
+ else document.querySelector('#account-box').innerHTML='<h1>Tài khoản học</h1><p>Đồng bộ tài khoản chưa được kết nối. Tiến độ vẫn lưu riêng trên trình duyệt này.</p>';
 }
 const restart=()=>{answered=false;result=null;selected=[];matched=[];pairLeft=null;};
-function start(i,t){session={i,t,steps:t==='review'?due().map(x=>({type:'vocab',...x,review:true})):steps(i,t),good:0};idx=0;restart();draw();}
-const labels={learn:'Thẻ từ',grammar:'Ngữ pháp',vocab:'Gõ từ tiếng Anh',order:'Xếp câu',match:'Nối cặp',fill:'Điền từ',fix:'Sửa lỗi',work:'Áp dụng vào việc',listen:'Nghe chọn ý',dictation:'Nghe và chép lại',role:'Nhập vai với Wiu',warmup:'Khởi động · 3 phút',retake:'Nói lại · 4 phút'};
+function start(i,t){session={i,t,steps:t==='review'?due().map(x=>({type:'vocab',...x,review:true})):steps(i,t),good:0};idx=0;restart();beginClock();draw();}
+const labels={reading:'Đọc tình huống',learn:'Thẻ từ',grammar:'Ngữ pháp',vocab:'Gõ từ tiếng Anh',order:'Xếp câu',match:'Nối cặp',fill:'Điền từ',fix:'Sửa lỗi',work:'Áp dụng vào việc',listen:'Nghe chọn ý',dictation:'Nghe và chép lại',role:'Nhập vai với Wiu',warmup:'Khởi động · 3 phút',retake:'Nói lại · 4 phút'};
 function draw(){
  const s=session, st=s.steps[idx], a=LESSONS[s.i];
- if(!st){if(s.t!=='review'){state.done[s.i+'-'+s.t]=true;store();}root.innerHTML='<section class="panel session"><span class="tag">HOÀN TẤT</span><h1>Phiên học đã xong!</h1><p>Đúng '+s.good+' bài có chấm. '+(s.t==='review'?'Từ còn sai sẽ xuất hiện lại ngày mai.':'Mở phiên kế tiếp khi Nghĩa sẵn sàng.')+'</p><div class="actions">'+btn('Về lộ trình','home','','primary')+'</div></section>';return;}
+ if(!st){stopClock();if(s.t==='test'&&s.testKey){state.testResults[s.testKey]={good:s.good,count:s.steps.length};store();}else if(s.t!=='review'&&s.t!=='test'){state.done[s.i+'-'+s.t]=true;store();}root.innerHTML='<section class="panel session"><span class="tag">HOÀN TẤT</span><h1>Phiên học đã xong!</h1><p>Đúng '+s.good+' bài có chấm. '+(s.t==='review'?'Từ còn sai sẽ xuất hiện lại ngày mai.':'Mở bài kế tiếp khi bạn sẵn sàng.')+'</p><div class="actions">'+btn('Về lộ trình','home','','primary')+'</div></section>';return;}
  const input='<form id="answerForm"><label for="answer">Câu trả lời</label><input id="answer" type="text" autocomplete="off" spellcheck="false" '+(answered?'disabled':'required')+' value="'+esc(result?.value)+'"><div class="actions"><button class="btn primary" '+(answered?'disabled':'')+'>Kiểm tra</button></div></form>';
  const audioButtons='<div class="actions">'+btn('▶ Nghe','speak','data-speed="0.92"','primary')+btn('Nghe chậm','speak','data-speed="0.7"')+'</div><p class="notice" id="voiceHint">Giọng en-AU nếu thiết bị có sẵn. Không mở đáp án trước khi thử.</p>';
  let html='';
@@ -51,6 +152,7 @@ function draw(){
  const w=st.answer.split(' ');let order=w.map((_,j)=>j).sort((j,k)=>((j*17+9)%w.length)-((k*17+9)%w.length));if(order.every((j,k)=>j===k))order.reverse();
  html='<p>Bấm các từ theo đúng thứ tự. Bấm lại một từ đã chọn để bỏ.</p><div class="tiles actions" aria-label="Câu đã xếp">'+selected.map(j=>btn(w[j],'tile','data-j="'+j+'" '+(answered?'disabled':''),'chosen')).join('')+'</div><div class="actions">'+order.filter(j=>!selected.includes(j)).map(j=>btn(w[j],'tile','data-j="'+j+'" '+(answered?'disabled':'') )).join('')+'</div><div class="actions">'+btn('Kiểm tra','orderCheck',selected.length===w.length&&!answered?'':'disabled','primary')+'</div>';break;}
  case 'match': html='<p>Chọn một cụm tiếng Anh, rồi chọn nghĩa tiếng Việt tương ứng.</p><div class="grid"><div class="stack">'+a.terms.map(([w],j)=>btn(w,'lhs','data-j="'+j+'" '+(matched.includes(j)?'disabled':''),matched.includes(j)?'ok':pairLeft===j?'chosen':'')).join('')+'</div><div class="stack">'+mix(a.terms.map((_,j)=>j),1).map(j=>btn(a.terms[j][1],'rhs','data-j="'+j+'" '+(matched.includes(j)?'disabled':''),matched.includes(j)?'ok':'')).join('')+'</div></div>';break;
+ case 'reading': html='<div class="tip" lang="en-AU">'+esc(st.passage)+'</div><p lang="en-AU">'+esc(st.prompt)+'</p><div class="stack space">'+mix(st.options.map((_,j)=>j),idx+s.i+1).map(j=>btn(st.options[j],'choose','data-j="'+j+'" '+(answered?'disabled':''),answered&&j===0?'ok':'')).join('')+'</div>';break;
  case 'listen': html='<p>Nghe câu và chọn ý đúng.</p>'+audioButtons+'<div class="stack space">'+mix(st.options.map((_,j)=>j),s.i%3).map(j=>btn(st.options[j],'choose','data-j="'+j+'" '+(answered?'disabled':''),answered&&j===0?'ok':'')).join('')+'</div>';break;
  case 'dictation': html='<p>Nghe tối đa ba lượt. Gõ lại cả câu, không chỉ từ khoá.</p>'+audioButtons+input+'<details class="space"><summary>Không nghe được? Xem câu để luyện đọc</summary><p lang="en-AU">'+esc(st.answer)+'</p></details>';break;
  case 'work': html='<p><strong>Thử nói thầm hoặc viết:</strong> '+esc(a.drill)+'</p><p class="muted">'+(st.mode==='am'?'Viết 2 câu bằng mẫu sáng nay.':'Tự làm 3 lượt, mỗi lượt đổi một chi tiết: thời hạn, người phụ trách hoặc tình trạng. So sánh với câu mẫu và viết lại.')+'</p><details class="tip"><summary>Xem mẫu sau khi thử</summary><p lang="en-AU">'+esc(a.model)+'</p></details><label for="note">Sổ sửa lỗi hoặc câu muốn dùng lại</label><textarea id="note" data-note="'+s.i+'">'+esc(state.notes[s.i])+'</textarea>';break;
@@ -58,9 +160,9 @@ function draw(){
  case 'retake': html='<p>Nói lại câu trả lời không nhìn mẫu. Tự kiểm ba điểm: mình nói rõ vấn đề chưa, đã chốt ai làm gì chưa, có nhắc mốc giờ không?</p><label for="note">Hai lỗi cần nhớ</label><textarea id="note" data-note="'+s.i+'">'+esc(state.notes[s.i])+'</textarea>';break;
  case 'role': html='<p><strong>Nhiệm vụ:</strong> '+esc(a.drill)+'</p><ol class="checklist"><li>Đọc câu mở đầu, nói 30–60 giây không nhìn đáp án.</li><li>Bấm sao chép lời mở bài rồi gửi vào chat với Wiu để luyện 3 lượt hỏi đáp. Có thể dùng chế độ thoại.</li><li>Chép hai lỗi đáng sửa vào sổ rồi nói lại.</li></ol><blockquote class="tip" lang="en-AU">'+esc(a.starter)+'</blockquote><div class="actions">'+btn('Sao chép lời mở bài','copy','','primary')+'</div><p role="status" id="copyStatus"></p><details class="tip"><summary>Xem câu hỏi thêm và mẫu</summary><p lang="en-AU">'+esc(a.follow)+'</p><p lang="en-AU">'+esc(a.model)+'</p></details><label for="note">Hai lỗi cần nhớ</label><textarea id="note" data-note="'+s.i+'">'+esc(state.notes[s.i])+'</textarea>';break;
  }
- const feedback=result?'<div role="status" class="feedback '+(result.ok?'':'wrong')+'">'+esc(result.text)+'</div>':'';
- const gate=['vocab','order','match','fill','fix','listen','dictation'].includes(st.type);
- root.innerHTML='<section class="session"><div class="bar">'+btn('Thoát','home')+'<progress aria-label="Tiến độ phiên" max="'+s.steps.length+'" value="'+(idx+Number(answered))+'"></progress><span>'+(idx+1)+'/'+s.steps.length+'</span></div><article class="panel"><div class="row"><span class="tag sun">'+(s.t==='review'?'Ôn đến hạn':tracks[s.t][1]+' · '+tracks[s.t][2])+'</span><span class="muted">'+(s.t==='review'?'Từ sai':esc(a.title))+'</span></div><h2 class="space">'+labels[st.type]+'</h2>'+html+feedback+'<div class="actions">'+btn(idx===s.steps.length-1?'Hoàn tất':'Tiếp tục','next',gate&&!answered?'disabled':'','primary')+'</div></article></section>';
+ const feedback=result?'<div role="status" class="feedback capy-feedback '+(result.ok?'':'wrong')+'"><img src="capy.svg" alt="" width="43" height="40"><div><b>'+(result.ok?'Capy: Tốt lắm!':'Capy: Thử lại lần sau nhé!')+'</b><br>'+esc(result.text)+'</div></div>':'';
+ const gate=['reading','vocab','order','match','fill','fix','listen','dictation'].includes(st.type);
+ root.innerHTML='<section class="session"><div class="bar">'+btn('Thoát','home')+'<progress aria-label="Tiến độ phiên" max="'+s.steps.length+'" value="'+(idx+Number(answered))+'"></progress><span>'+(idx+1)+'/'+s.steps.length+'</span></div><article class="panel"><div class="row"><span class="tag sun">'+(s.t==='review'?'Ôn đến hạn':s.t==='test'?'Kiểm tra':tracks[s.t][1])+'</span><span class="muted">'+(s.t==='review'?'Từ sai':s.t==='test'?'Tổng hợp 5 chặng':esc(a.title))+'</span></div><p id="active-clock" class="notice"></p><h2 class="space">'+labels[st.type]+'</h2>'+html+feedback+'<div class="actions">'+btn(idx===s.steps.length-1?'Hoàn tất':'Tiếp tục','next',gate&&!answered?'disabled':'','primary')+'</div></article></section>';setClock();
 }
 function grade(st,value,isCorrect){
  if(answered)return;
@@ -70,8 +172,8 @@ function grade(st,value,isCorrect){
    else if(!isCorrect) state.queue[k]={answer:st.answer,prompt:st.type==='fill'?(LESSONS[session.i].terms.find(x=>x[0]===st.answer)?.[1]||st.prompt):st.prompt,when:day(1)};
    store();
  }
- answered=true;if(isCorrect)session.good++;
- result={ok:isCorrect,value,text:isCorrect?'Đúng rồi!':'Đáp án: '+(st.type==='listen'?st.options[0]:st.answer)+((st.type==='vocab'||st.type==='fill')?' · Đã đưa vào lịch ôn ngày mai.':'')};
+ answered=true;if(isCorrect)session.good++;chime(isCorrect);
+ result={ok:isCorrect,value,text:isCorrect?'Đúng rồi!':'Đáp án: '+(st.options?st.options[0]:st.answer)+((st.type==='vocab'||st.type==='fill')?' · Đã đưa vào lịch ôn ngày mai.':'')};
  draw();root.querySelector('[data-act=next]')?.focus();
 }
 function speak(t,rate){
@@ -84,7 +186,7 @@ function speak(t,rate){
  speechSynthesis.cancel();speechSynthesis.speak(u);
 }
 function remind(){
- const next=day(1);root.innerHTML='<section class="panel session">'+btn('Về lộ trình','home')+'<h1 class="space">Nhắc học</h1><p>Chọn giờ Việt Nam cho 5 ngày. Tải tệp lịch và nhập vào Google Calendar hoặc Lịch trên điện thoại. Web không tự gửi thông báo khi đã đóng.</p><form id="reminderForm"><label for="startDate">Ngày bắt đầu</label><input type="date" id="startDate" value="'+esc(state.reminder.date||next)+'" required>'+Object.entries(tracks).map(([t,[icon,nam,min,desc]])=>'<label for="'+t+'">'+icon+' '+nam+' · '+min+' · '+desc+'</label><input type="time" id="'+t+'" value="'+esc(state.reminder[t])+'" required>').join('')+'<div class="actions"><button class="btn primary">Tải lịch nhắc (.ics)</button></div></form><p id="reminderStatus" role="status" class="space"></p></section>';
+ if(clockRunning)stopClock();const next=day(1);root.innerHTML='<section class="panel session">'+btn('Về lộ trình','home')+'<h1 class="space">Nhắc học</h1><p>Chọn giờ Việt Nam cho 5 ngày. Tải tệp lịch và nhập vào Google Calendar hoặc Lịch trên điện thoại. Web không tự gửi thông báo khi đã đóng.</p><form id="reminderForm"><label for="startDate">Ngày bắt đầu</label><input type="date" id="startDate" value="'+esc(state.reminder.date||next)+'" required>'+Object.entries(reminderSlots).map(([t,[icon,nam,min,desc]])=>'<label for="'+t+'">'+icon+' '+nam+' · '+min+' · '+desc+'</label><input type="time" id="'+t+'" value="'+esc(state.reminder[t])+'" required>').join('')+'<div class="actions"><button class="btn primary">Tải lịch nhắc (.ics)</button></div></form><p id="reminderStatus" role="status" class="space"></p></section>';
 }
 function calendar(d,time){
  const out=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//English on Site//Learning//EN','CALSCALE:GREGORIAN','X-WR-TIMEZONE:Asia/Ho_Chi_Minh'];
@@ -102,6 +204,11 @@ root.addEventListener('click',async e=>{
  switch(act){
  case 'home': window.speechSynthesis?.cancel();home();break;
  case 'reminder':remind();break;
+ case 'tests':tests();break;
+ case 'practice':startTest(null);break;
+ case 'scheduled':if(testPlan().runs.some(x=>x.key===track&&x.due))startTest(track);break;
+ case 'sound':state.sound=!state.sound;store();b.textContent=state.sound?'🔊 Bật âm':'🔇 Tắt âm';if(state.sound)chime(true);break;
+ case 'account':account();break;
  case 'start':start(Number(i),track);break;
  case 'review':start(0,'review');break;
  case 'next':window.speechSynthesis?.cancel();idx++;restart();draw();root.querySelector('h2')?.setAttribute('tabindex','-1');root.querySelector('h2')?.focus();break;
@@ -110,7 +217,7 @@ root.addEventListener('click',async e=>{
  case 'lhs':pairLeft=Number(j);result=null;draw();break;
  case 'rhs':{
  const n=Number(j);if(pairLeft===null){result={ok:false,text:'Chọn cụm tiếng Anh trước.'};draw();break;}
- const ok=n===pairLeft;if(ok){matched.push(n);if(matched.length===a.terms.length){answered=true;session.good++;}}
+ const ok=n===pairLeft;chime(ok);if(ok){matched.push(n);if(matched.length===a.terms.length){answered=true;session.good++;}}
  else {const [answer,prompt]=a.terms[pairLeft];state.queue[norm(answer)]={answer,prompt,when:day(1)};store();}
  result={ok,text:ok?(answered?'Đã nối đúng cả 4 cặp!':'Đúng cặp rồi!'):'Chưa đúng cặp. Từ này đã được lưu để mai ôn.'};pairLeft=null;draw();break;}
  case 'choose':grade(st,'',Number(j)===0);break;
@@ -122,8 +229,8 @@ root.addEventListener('click',async e=>{
  }
 });
 root.addEventListener('input',e=>{if(e.target.dataset.note!==undefined){state.notes[e.target.dataset.note]=e.target.value;store();}});
-root.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='answerForm'){const st=session.steps[idx];const v=document.querySelector('#answer').value;grade(st,v,[st.answer,...(st.also||[])].some(x=>norm(x)===norm(v)));}else if(e.target.id==='reminderForm'){
- const d=document.querySelector('#startDate').value;const r=Object.fromEntries(Object.keys(tracks).map(t=>[t,document.getElementById(t).value]));state.reminder={...r,date:d};store();
+root.addEventListener('submit',e=>{e.preventDefault();if(e.target.id==='answerForm'){const st=session.steps[idx];const v=document.querySelector('#answer').value;grade(st,v,[st.answer,...(st.also||[])].some(x=>norm(x)===norm(v)));}else if(e.target.id==='testConfig'){const f=new FormData(e.target);state.cadence=f.get('cadence')==='7'?7:3;state.testTime=String(f.get('time'));state.testStart=String(f.get('date'));store();tests();}else if(e.target.id==='reminderForm'){
+ const d=document.querySelector('#startDate').value;const r=Object.fromEntries(Object.keys(reminderSlots).map(t=>[t,document.getElementById(t).value]));state.reminder={...r,date:d};store();
  const url=URL.createObjectURL(new Blob([calendar(d,r)],{type:'text/calendar;charset=utf-8'}));
  const a=document.createElement('a');a.href=url;a.download='English-on-Site-5-ngay.ics';a.click();setTimeout(()=>URL.revokeObjectURL(url),5000);
  document.querySelector('#reminderStatus').textContent='Đã tải tệp. Trong Google Calendar trên máy tính: Cài đặt → Nhập và xuất → Nhập. Kiểm tra thông báo trên lịch sau khi nhập.';
