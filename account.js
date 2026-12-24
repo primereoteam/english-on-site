@@ -45,7 +45,7 @@ function imported(g){
 }
 let bundle, auth, db, A, F, user=null, ready=false, stopListen, data={}, pending={}, observed=null;
 const id='dev-'+crypto.randomUUID();
-let flushTimer, publishing=false, accountStatus='', accountBox;
+let flushTimer, publishing=false, accountStatus='', accountBox, restored=false;
 const badge=(msg)=>{accountStatus=msg;const e=accountBox?.querySelector('[data-account-status]');if(e)e.textContent=msg;};
 const pendingKey=()=>sc+'pending:'+user.uid;
 const cacheKey=()=>sc+'cache:'+user.uid;
@@ -120,13 +120,20 @@ async function init(){
   const [app,ath,fire]=await Promise.all(['firebase-app.js','firebase-auth.js','firebase-firestore.js'].map(x=>import(sdkBase+x)));
   A=ath;F=fire;
   const instance=app.initializeApp(cfg,'EnglishOnSite');
-  auth=A.initializeAuth(instance,{persistence:A.inMemoryPersistence});
+  auth=A.initializeAuth(instance,{persistence:[A.indexedDBLocalPersistence,A.browserLocalPersistence]});
   auth.languageCode='vi';
   db=F.getFirestore(instance);
   A.onAuthStateChanged(auth,u=>{
-    if(u?.uid!==user?.uid){stop();if(!u||!u.emailVerified)window.EOSBridge.scope(null);}
-    user=u;if(user?.emailVerified)activate();show();
-  });
+    const switched=u?.uid!==user?.uid;
+    if(switched){stop();if(!u||!u.emailVerified)window.EOSBridge.scope(null);}
+    const first=!restored;restored=true;
+    user=u;
+    if(user?.emailVerified){activate();if(first||switched)window.EOSBridge.restored();}
+    else if(first)window.EOSBridge.authReady(Boolean(user));
+    else if(!user)window.EOSBridge.signedOut();
+    show();
+  },()=>{restored=true;window.EOSBridge.authReady(false);badge('Chưa thể khôi phục tài khoản. Hãy kiểm tra kết nối.');});
+  await auth.authStateReady();
  })().catch(e=>{bundle=null;throw e;});
  return bundle;
 }
@@ -190,4 +197,8 @@ async function handle(e){
  }catch{badge('Chưa thực hiện được. Hãy thử lại sau.');}
 }
 window.EOSAccount={draw:show,changed};
+window.EOSBridge.restoring();
+window.addEventListener('online',()=>{if(ready)void flush();});
+document.addEventListener('visibilitychange',()=>{if(document.hidden&&ready){changed(window.EOSBridge.progress(),true);}});
+void init().catch(()=>{window.EOSBridge.authReady(false);badge('Chưa kết nối được tài khoản. Vui lòng thử lại khi có mạng.');});
 if(document.querySelector('#account-box'))show(document.querySelector('#account-box'));

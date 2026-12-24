@@ -1,6 +1,6 @@
 'use strict';
 const root=document.querySelector('#app');
-const defaultState={mistakes:{},mixed:{},done:{}, queue:{}, notes:{}, study:{}, testResults:{}, cadence:3, testTime:'20:30', sound:true, reminder:{am:'07:00',pm:'14:00',eve:'20:30'}};
+const defaultState={lessonDays:{},haptics:true,mistakes:{},mixed:{},done:{}, queue:{}, notes:{}, study:{}, testResults:{}, cadence:3, testTime:'20:30', sound:true, reminder:{am:'07:00',pm:'14:00',eve:'20:30'}};
 const key='english-on-site-v1';
 let profileKey=key, surface='welcome', activeStage=null, afterAuth='settings';
 const loadState=k=>{try{const saved=JSON.parse(localStorage.getItem(k)||'null');return {...structuredClone(defaultState),...(saved||{})};}catch{return structuredClone(defaultState);}};
@@ -222,6 +222,25 @@ function saveMixed(complete=false){
  store();
 }
 const dateAt=(d,n=0)=>dateKey(new Date(Number(d.slice(0,4)),Number(d.slice(5,7))-1,Number(d.slice(8,10))+n));
+function streakInfo(today=day(), study=state.study, lessonDays=state.lessonDays){
+ const dates=new Set([...Object.keys(study||{}).filter(k=>Number(study[k])>=60),...Object.keys(lessonDays||{}).filter(k=>lessonDays[k]===true)].filter(d=>/^20\d\d-\d\d-\d\d$/.test(d)&&d<=today));
+ const todayDone=dates.has(today);
+ let current=0,previous='',run=0,best=0;
+ for(let d=todayDone?today:dateAt(today,-1);dates.has(d);d=dateAt(d,-1))current++;
+ for(const d of [...dates].sort()){run=previous&&dateAt(previous,1)===d?run+1:1;best=Math.max(best,run);previous=d;}
+ return {current,best,todayDone,total:dates.size,dates};
+}
+function streakWeek(info,today=day()){
+ const weekday=new Date(today+'T12:00:00').getDay(), monday=dateAt(today,-((weekday+6)%7));
+ return '<div class="streak-week" aria-label="Lịch học trong tuần">'+['T2','T3','T4','T5','T6','T7','CN'].map((label,i)=>{const d=dateAt(monday,i),done=info.dates.has(d);return '<div class="streak-day '+(done?'day-done':'')+(d===today?' day-today':'')+'" aria-label="'+d+(done?' đã học':' chưa học')+'"><small>'+label+'</small><span>'+(done?'✓':d===today?'•':'–')+'</span></div>';}).join('')+'</div>';
+}
+function streakScreen(){
+ if(clockRunning)stopClock();session=null;enter('streak',true);
+ const info=streakInfo();
+ root.innerHTML=nav()+'<section class="panel streak-panel"><span class="streak-flame" aria-hidden="true">🔥</span><h1>'+info.current+' ngày liên tiếp</h1><p>'+(info.todayDone?'Hôm nay bạn đã giữ chuỗi!':'Hoàn thành một bài hoặc học từ 1 phút để giữ chuỗi hôm nay.')+'</p>'+streakWeek(info)+'<div class="streak-metrics"><div><strong>'+info.best+'</strong><small>Kỷ lục chuỗi</small></div><div><strong>'+info.total+'</strong><small>Ngày đã học</small></div></div><p class="notice">Chuỗi dựa trên ngày học được ghi nhận, không tăng khi chỉ mở app. Mục tiêu 75 phút vẫn tính riêng.</p>'+btn('Luyện tiếp','home','','primary')+'</section>';
+}
+function recordLessonDay(){const today=day();state.lessonDays??={};if(state.lessonDays[today])return false;const fresh=!streakInfo().todayDone;state.lessonDays[today]=true;store();return fresh;}
+
 const displayDate=d=>d.slice(8,10)+'/'+d.slice(5,7)+'/'+d.slice(0,4);
 const dailyGoal=75*60;
 function totals(today=day(),since=state.startDate){
@@ -251,6 +270,12 @@ for(const ev of ['pointerdown','keydown','input']) document.addEventListener(ev,
 document.addEventListener('visibilitychange',()=>{lastTick=Date.now();if(!document.hidden){lastInput=Date.now();setClock();}});
 setInterval(updateClock,1000);
 const fx=new Set(['correct','wrong','tile','tap','start','complete','match','next']);
+const hapticPatterns={tap:10,tile:12,start:[20,25,20],next:15,correct:[20,30,35],wrong:[60,40,45],match:18,complete:[30,35,30,35,65]};
+function tactile(kind){
+ if(!state.haptics||document.hidden||recordPending||rec?.state==='recording')return;
+ try{if(typeof navigator.vibrate==='function')navigator.vibrate(hapticPatterns[kind]||10);}catch{}
+}
+
 let ambient=null, fxPlayer=null, sampleElement=null, musicOn=false, musicPending=false, audioReady=false;
 const standalone=Boolean(navigator.standalone||window.matchMedia?.('(display-mode: standalone)').matches);
 try{const saved=localStorage.getItem('eos-music-v1');musicOn=saved===null?standalone:saved==='on';}catch{musicOn=standalone;}
@@ -273,6 +298,7 @@ function music(){
  ambient.play().then(()=>soundStatus('Đang phát nhạc nền.')).catch(error=>{if(error?.name!=='AbortError')soundStatus(playFailure(error));}).finally(()=>{musicPending=false;});
 }
 function fxSound(kind,force=false){
+ tactile(kind);
  if((!state.sound&&!force)||recordPending||rec?.state==='recording'||document.hidden)return;
  audioMode();
  if(!fxPlayer){fxPlayer=new Audio();fxPlayer.preload='auto';}
@@ -316,10 +342,9 @@ function home(scroll=false){
  const nextStage=Math.max(0,stagesDone.findIndex(n=>n<blocks.length));
  const i=activeStage??(stagesDone.every(n=>n===blocks.length)?WORK_STAGES-1:nextStage), a=LESSONS[i];
  const next=blocks.findIndex((_,k)=>!blockDone(i,k));
- let streak=0;
- for(let dayOffset=state.study[day()]>=60?0:-1;dayOffset>-731&&state.study[day(dayOffset)]>=60;dayOffset--)streak++;
+ const streak=streakInfo();
  const mark=[0,-1,1,0];
- root.innerHTML=nav()+'<section class="roadmap" aria-label="Lộ trình học"><div class="path-stats"><button class="path-cap" data-act="settings" aria-label="Hồ sơ"><img src="capy.svg" width="50" height="47" alt=""></button><span aria-label="Giọng Anh Úc">🇦🇺 <b>EN–AU</b></span><span title="Số ngày liên tiếp đã học ít nhất 1 phút">🔥 <b>'+streak+'</b></span><span title="Tổng bài nhỏ đã hoàn tất">⭐ <b>'+stagesDone.reduce((a,b)=>a+b,0)+'/20</b></span></div><div class="path-banner"><span>CHẶNG '+(i+1)+' / '+WORK_STAGES+'</span><h1>'+esc(a.title)+'</h1><p>'+esc(a.goal)+'</p><small>4 bài nhỏ · Công trường xen đời sống</small></div><div class="stagepick" aria-label="Chọn chặng">'+LESSONS.slice(0,WORK_STAGES).map((l,j)=>btn(String(j+1),'stage','data-i="'+j+'" aria-label="Chặng '+(j+1)+': '+esc(l.title)+'" aria-pressed="'+(i===j)+'"',i===j?'chosen':'')).join('')+'</div><div class="lesson-path"><img class="path-guide" src="capy.svg" width="136" height="124" alt=""><ol class="path-nodes">'+blocks.map(({name,glyph},j)=>{
+ root.innerHTML=nav()+'<section class="roadmap" aria-label="Lộ trình học"><div class="path-stats"><button class="path-cap" data-act="settings" aria-label="Hồ sơ"><img src="capy.svg" width="50" height="47" alt=""></button><span aria-label="Giọng Anh Úc">🇦🇺 <b>EN–AU</b></span><button class="streak-chip '+(streak.todayDone?'streak-kept':'')+'" data-act="streak" aria-label="Chuỗi học '+streak.current+' ngày">🔥 <b>'+streak.current+'</b></button><span title="Tổng bài nhỏ đã hoàn tất">⭐ <b>'+stagesDone.reduce((a,b)=>a+b,0)+'/20</b></span></div><div class="path-banner"><span>CHẶNG '+(i+1)+' / '+WORK_STAGES+'</span><h1>'+esc(a.title)+'</h1><p>'+esc(a.goal)+'</p><small>4 bài nhỏ · Công trường xen đời sống</small></div><div class="stagepick" aria-label="Chọn chặng">'+LESSONS.slice(0,WORK_STAGES).map((l,j)=>btn(String(j+1),'stage','data-i="'+j+'" aria-label="Chặng '+(j+1)+': '+esc(l.title)+'" aria-pressed="'+(i===j)+'"',i===j?'chosen':'')).join('')+'</div><div class="lesson-path"><img class="path-guide" src="capy.svg" width="136" height="124" alt=""><ol class="path-nodes">'+blocks.map(({name,glyph},j)=>{
    const done=blockDone(i,j),target=j===next,resume=!!blockState(i,j)?.idx&&!done;
    const classic=blockState(i,j)?.schema===1&&resume;
    const count=mixedSteps(i,j,classic).filter(x=>!extras.has(x.type)).length;
@@ -367,7 +392,7 @@ function startPractice(mode){
 }
 function settings(){
  if(clockRunning)stopClock();session=null;enter('settings',true);
- root.innerHTML=nav('settings')+'<section class="panel app-pane"><span class="tag">HỒ SƠ</span><h1>Tài khoản và âm thanh</h1>'+btn('Quản lý tài khoản','account','','primary')+'<h2 class="space">Âm thanh</h2><label class="switch-row"><span><b>Nhạc nền</b><small>Nhạc nhẹ, tự dừng khi nghe mẫu hoặc thu âm.</small></span><input id="music-toggle" data-toggle="music" type="checkbox" '+(musicOn?'checked':'')+'></label><label class="switch-row"><span><b>Hiệu ứng âm thanh</b><small>Âm báo chọn, đúng, sai và hoàn tất bài.</small></span><input id="sfx-toggle" data-toggle="sfx" type="checkbox" '+(state.sound?'checked':'')+'></label><div class="sound-tests"><h2>Thử loa</h2><div class="actions">'+btn('Phát nhạc','musicTest')+btn('Thử hiệu ứng','fxTest')+btn('Thử giọng mẫu','sampleTest')+'</div><p class="notice space" role="status" id="sound-test-status"></p></div></section>'+historyPanel();
+ root.innerHTML=nav('settings')+'<section class="panel app-pane"><span class="tag">HỒ SƠ</span><h1>Tài khoản và âm thanh</h1>'+btn('Quản lý tài khoản','account','','primary')+'<h2 class="space">Âm thanh</h2><label class="switch-row"><span><b>Nhạc nền</b><small>Nhạc nhẹ, tự dừng khi nghe mẫu hoặc thu âm.</small></span><input id="music-toggle" data-toggle="music" type="checkbox" '+(musicOn?'checked':'')+'></label><label class="switch-row"><span><b>Hiệu ứng âm thanh</b><small>Âm báo chọn, đúng, sai và hoàn tất bài.</small></span><input id="sfx-toggle" data-toggle="sfx" type="checkbox" '+(state.sound?'checked':'')+'></label><label class="switch-row"><span><b>Phản hồi rung</b><small>'+(typeof navigator.vibrate==='function'?'Rung khi chạm, đúng, sai và hoàn thành.':'Thiết bị web này không hỗ trợ API rung; vẫn có hiệu ứng hình ảnh.')+'</small></span><input data-toggle="haptics" type="checkbox" '+(state.haptics?'checked':'')+'></label><div class="sound-tests"><h2>Thử loa</h2><div class="actions">'+btn('Phát nhạc','musicTest')+btn('Đúng','fxTest')+btn('Sai','fxWrong')+btn('Hoàn tất','fxComplete')+btn('Thử giọng mẫu','sampleTest')+'</div><p class="notice space" role="status" id="sound-test-status"></p></div></section>'+historyPanel();
 }
 function historyPanel(){
  const rows=Object.entries(state.study).sort(([a],[b])=>b.localeCompare(a)).slice(0,14);
@@ -438,7 +463,7 @@ function draw(){
  const s=session, st=s.steps[idx], unit=st?.origin??s.i,a=LESSONS[unit];
  if(st?.type==='vocab')st.options=vocabChoices(st.answer);
  if(st?.type==='fill'||st?.type==='fix')st.options=closedChoices(st,unit);
- if(!st){stopClock();fxSound('complete');if(s.t==='mixed'){saveMixed(true);}else if(s.t==='test'&&s.testKey){state.testResults[s.testKey]={good:s.good,count:s.steps.length};store();}else if(!['review','test','repair','quick'].includes(s.t)){state.done[s.i+'-'+s.t]=true;store();}root.innerHTML='<section class="panel session"><span class="tag">HOÀN TẤT</span><h1>Phiên học đã xong!</h1><p>'+(s.steps.some(x=>isScored(x.type))?'Đúng '+s.good+'/'+s.steps.filter(x=>isScored(x.type)).length+' bài có chấm. ':'Đã làm xong '+(s.t==='mixed'?s.steps.filter(x=>!extras.has(x.type)).length:practiceCount(s.i,s.t))+' bài thực hành. ')+''+(s.t==='review'?'Từ còn sai sẽ xuất hiện lại ngày mai.':'Mở bài kế tiếp khi bạn sẵn sàng.')+'</p><div class="actions">'+btn(['repair','quick'].includes(s.t)?'Về ôn tập':'Về lộ trình',['repair','quick'].includes(s.t)?'reviewHub':'home','','primary')+'</div></section>';return;}
+ if(!st){stopClock();const first=recordLessonDay(),chain=streakInfo();fxSound('complete');if(s.t==='mixed'){saveMixed(true);}else if(s.t==='test'&&s.testKey){state.testResults[s.testKey]={good:s.good,count:s.steps.length};store();}else if(!['review','test','repair','quick'].includes(s.t)){state.done[s.i+'-'+s.t]=true;store();}root.innerHTML='<section class="panel session"><span class="tag">HOÀN TẤT</span><div class="completion-mascot"><img src="capy.svg" alt="" width="138" height="126"></div><h1>Phiên học đã xong!</h1><div class="streak-celebrate"><strong>🔥 '+chain.current+' ngày liên tiếp</strong><span>'+(first?'Bạn vừa giữ chuỗi hôm nay!':'Tiếp tục phát huy!')+'</span>'+streakWeek(chain)+'</div><p>'+(s.steps.some(x=>isScored(x.type))?'Đúng '+s.good+'/'+s.steps.filter(x=>isScored(x.type)).length+' bài có chấm. ':'Đã làm xong '+(s.t==='mixed'?s.steps.filter(x=>!extras.has(x.type)).length:practiceCount(s.i,s.t))+' bài thực hành. ')+''+(s.t==='review'?'Từ còn sai sẽ xuất hiện lại ngày mai.':'Mở bài kế tiếp khi bạn sẵn sàng.')+'</p><div class="actions">'+btn(['repair','quick'].includes(s.t)?'Về ôn tập':'Về lộ trình',['repair','quick'].includes(s.t)?'reviewHub':'home','','primary')+'</div></section>';return;}
 
  const audioButtons=voiceBubble('listen','Nghe câu này');
  const option=(label,j)=>btn(label,'choose','data-j="'+j+'" aria-pressed="'+(optionPick===j)+'" '+(answered?'disabled':''),answered&&j===0?'ok':optionPick===j?(answered?'wrong chosen':'chosen'):'');
@@ -596,6 +621,7 @@ root.addEventListener('click',async e=>{
  audioReady=true;if(!recordPending&&rec?.state!=='recording'&&act!=='record')audioMode();
  const st=session?.steps[idx], a=session&&LESSONS[st?.origin??session.i];
  switch(act){
+ case 'streak':fxSound('tap');streakScreen();break;
  case 'home': case 'guest': fxSound('tap');home(true);break;
  case 'loginOpen':fxSound('tap');account('welcome','login');break;
  case 'authBack':if(afterAuth==='welcome')welcome();else settings();break;
@@ -605,13 +631,13 @@ root.addEventListener('click',async e=>{
  case 'stage':activeStage=Number(i);fxSound('tile');home(false);break;
  case 'reminder':fxSound('tap');remind();break;
  case 'tests':fxSound('tap');tests();break;
- case 'practice':startTest(null);break;
- case 'scheduled':if(testPlan().runs.some(x=>x.key===track&&x.due))startTest(track);break;
+ case 'practice':fxSound('start');startTest(null);break;
+ case 'scheduled':fxSound('start');if(testPlan().runs.some(x=>x.key===track&&x.due))startTest(track);break;
  case 'sound':state.sound=!state.sound;store();b.textContent=state.sound?'🔊 Bật âm':'🔇 Tắt âm';if(state.sound)chime(true);break;
- case 'account':account();break;
+ case 'account':fxSound('tap');account();break;
  case 'mixed':fxSound('start');beginMixed(Number(i),Number(mini));break;
  case 'start':fxSound('start');start(Number(i),track);break;
- case 'review':start(0,'review');break;
+ case 'review':fxSound('start');start(0,'review');break;
  case 'next':endMedia();if(idx+1<session.steps.length)fxSound('next');idx++;if(idx<session.steps.length)saveMixed();restart();draw();window.scrollTo(0,0);root.querySelector('h2')?.setAttribute('tabindex','-1');root.querySelector('h2')?.focus({preventScroll:true});break;
  case 'flip':{
   fxSound('tile');flashOpen=!flashOpen;const [word,meaning]=allTerms(session.i)[flashIndex];
@@ -623,7 +649,7 @@ root.addEventListener('click',async e=>{
  }
  case 'flashPrev':case 'flashNext':flashIndex=Math.max(0,Math.min(allTerms(session.i).length-1,flashIndex+(act==='flashNext'?1:-1)));flashOpen=false;fxSound('tile');draw();root.querySelector('.flash-card')?.focus({preventScroll:true});break;
  case 'tile':{
-   if(!player)fxSound('tile');const n=Number(j);
+   if(!player)fxSound('tile');else tactile('tile');const n=Number(j);
    selected=selected.includes(n)?selected.filter(x=>x!==n):[...selected,n];
    if(st.type==='dictation'){
     const fromKeyboard=e.detail===0;
@@ -633,7 +659,7 @@ root.addEventListener('click',async e=>{
    break;
  }
  case 'orderCheck':{const words=st.type==='dictation'?wordsOf(st):st.answer.split(' ');const v=selected.map(n=>words[n]).join(' ');grade(st,v,norm(v)===norm(st.answer));break;}
- case 'lhs':pairLeft=Number(j);result=null;draw();break;
+ case 'lhs':fxSound('tile');pairLeft=Number(j);result=null;draw();break;
  case 'rhs':{
  const n=Number(j);if(pairLeft===null){result={ok:false,text:'Chọn cụm tiếng Anh trước.'};draw();break;}
  const ok=n===pairLeft;fxSound(ok?'match':'wrong');if(ok){matched.push(n);if(matched.length===st.pairs.length){answered=true;session.good++;}}
@@ -647,15 +673,17 @@ root.addEventListener('click',async e=>{
    const preview=document.getElementById('fillPreview');if(preview&&st.type==='fill')preview.innerHTML=gapMarkup(st,optionPick);
    const check=root.querySelector('[data-act=choiceCheck]');if(check)check.disabled=false;break;}
  case 'choiceCheck':if(optionPick!==null){st.pick=optionPick;grade(st,'',optionPick===0);}break;
- case 'speak':if(st)speak(part&&part!=='listen'?st[part]:st.audio||st.answer,speed);break;
- case 'record':await toggleRecord(b);break;
- case 'playRecording':replayRecording();break;
+ case 'speak':tactile('tap');if(st)speak(part&&part!=='listen'?st[part]:st.audio||st.answer,speed);break;
+ case 'record':tactile('tap');await toggleRecord(b);break;
+ case 'playRecording':tactile('tap');replayRecording();break;
  case 'musicTest':{
   musicOn=true;try{localStorage.setItem('eos-music-v1','on');}catch{}
   const v=document.getElementById('music-toggle');if(v)v.checked=true;
   stopVoice();soundStatus('Đang chuẩn bị nhạc nền…');music();if(ambient&&!ambient.paused&&!musicPending)soundStatus('Đang phát nhạc nền.');break;
  }
  case 'fxTest':fxSound('correct',true);break;
+ case 'fxWrong':fxSound('wrong',true);break;
+ case 'fxComplete':fxSound('complete',true);break;
  case 'sampleTest':speak('Could I get a small flat white to take away, please?',1);break;
  case 'copy':{
  const p='Luyện nói tiếng Anh công trường, ngày '+(session.i+1)+' – '+a.title+'. Nhập vai người bên site Úc, hỏi từng câu và chờ tôi trả lời bằng tiếng Anh. Tình huống: '+st.prompt+' Mở đầu: '+st.starter+' Sau 3 lượt, sửa 2 lỗi lớn bằng tiếng Việt, cho câu mẫu bằng tiếng Anh Úc, rồi yêu cầu tôi nói lại.';
@@ -666,6 +694,7 @@ root.addEventListener('click',async e=>{
 root.addEventListener('change',e=>{
  const mode=e.target.dataset.toggle;
  if(mode==='music'){audioReady=true;musicOn=e.target.checked;try{localStorage.setItem('eos-music-v1',musicOn?'on':'off');}catch{}music();}
+ if(mode==='haptics'){state.haptics=e.target.checked;store();if(state.haptics)tactile('correct');}
  if(mode==='sfx'){audioReady=true;state.sound=e.target.checked;store();if(state.sound)fxSound('tap');else fxPlayer?.pause();}
 });
 root.addEventListener('input',e=>{if(e.target.dataset.note!==undefined){state.notes[e.target.dataset.note]=e.target.value;store();}});
@@ -681,7 +710,10 @@ window.EOSBridge={
   progress(){return state;},
   cloud(p){const currentStart=state.startDate;Object.assign(state,p);if(!state.startDate&&currentStart)state.startDate=currentStart;try{localStorage.setItem(profileKey,JSON.stringify(state));}catch{};},
   home,
+  restoring(){if(surface==='welcome'){enter('welcome');root.innerHTML='<section class="launch"><div class="launch-brand"><img src="capy.svg" width="180" alt=""><h1>English on Site</h1><p role="status">Đang mở tài khoản…</p></div></section>';}},
+  authReady(unverified){if(surface==='welcome'){if(unverified)account('welcome','login');else if(new URLSearchParams(location.search).get('account')==='1')account('welcome','login');else welcome();}},
+  restored(){if(surface==='welcome'||surface==='auth')home(true);},
   authenticated(){fxSound('complete');home(true);},
   signedOut(){welcome();}
 };
-if(new URLSearchParams(window.location.search).get('account')==='1')account('welcome','login');else welcome();
+welcome();
